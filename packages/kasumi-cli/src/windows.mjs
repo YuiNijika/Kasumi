@@ -4,6 +4,7 @@ import {
   mkdir,
   readFile,
   rm,
+  stat,
   writeFile
 } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -25,6 +26,31 @@ import {
   waitForProcessSpawn
 } from './process.mjs';
 import { resolveProjectIcon } from './icons.mjs';
+
+export async function stageWindowsResources(projectRoot, config, targetDirectory) {
+  const entries = Array.isArray(config.resources) ? config.resources : [];
+  if (entries.length === 0) {
+    return [];
+  }
+  await mkdir(targetDirectory, { recursive: true });
+  const staged = [];
+  for (const entry of entries) {
+    const source = path.resolve(projectRoot, entry);
+    if (!(await exists(source))) {
+      throw new Error(`Windows resource was not found: ${entry}`);
+    }
+    const destination = path.join(targetDirectory, path.basename(source));
+    const info = await stat(source);
+    if (info.isDirectory()) {
+      await rm(destination, { recursive: true, force: true });
+      await cp(source, destination, { recursive: true });
+    } else {
+      await copyFile(source, destination);
+    }
+    staged.push(path.basename(source));
+  }
+  return staged;
+}
 
 export async function buildWindows(projectRoot, config, options = {}) {
   const sdkDirectory = path.join(projectRoot, 'vendor', 'windows', 'kasumi');
@@ -139,6 +165,7 @@ export async function buildWindows(projectRoot, config, options = {}) {
 
   const executable = await findWindowsExecutable(buildDirectory);
   if (options.devMode) {
+    await stageWindowsResources(projectRoot, config, path.dirname(executable));
     return executable;
   }
   const outputDirectory = applicationOutputDirectory(projectRoot, 'windows');
@@ -167,6 +194,7 @@ export async function buildWindows(projectRoot, config, options = {}) {
       force: true
     });
   }
+  await stageWindowsResources(projectRoot, config, outputDirectory);
   return output;
 }
 
@@ -207,6 +235,7 @@ export async function createWindowsPackage(
   await mkdir(outputDirectory, { recursive: true });
   try {
     await copyFile(executable, path.join(staging, path.basename(executable)));
+    await stageWindowsResources(projectRoot, config, staging);
     await writeFile(
       path.join(staging, 'README.txt'),
       [

@@ -44,7 +44,8 @@ Windows 返回 `NOT_SUPPORTED`。
 Windows 示例从仓库根目录 `kasumi.config.json` 读取 `windows.packageName`、
 `windows.version`、`windows.commands`、`windows.permissions`，以及可选的
 `windows.decorations`、`windows.window`、`windows.errorPage`、
-`windows.shell.allowedOrigins` 和 `windows.http.allowedOrigins`：
+`windows.shell.allowedOrigins`、`windows.http.allowedOrigins` 和
+`windows.resources`：
 
 ```json
 {
@@ -99,6 +100,11 @@ Windows 示例从仓库根目录 `kasumi.config.json` 读取 `windows.packageNam
 `shell.allowedOrigins` 接受精确 `http` / `https` origin；`http.allowedOrigins` 只接受
 精确 `https` origin。两者默认拒绝，不支持通配符或用户名密码，每一跳下载重定向都要重新匹配。
 `pnpm ksm` 构建与打包默认读取该文件，也可用 `--config <path>` 指定其他配置。
+
+`windows.resources` 是相对配置目录的文件或目录列表。`ksm dev`、`ksm build` 和
+`ksm package` 会把它们复制到 EXE 同级目录（开发输出 `.ksm/dev/windows`、构建输出
+`.ksm/dist/windows`、打包暂存目录），用于随应用分发运行时文件（例如
+`victory.exe`、`XMenuVI.dll`）。这类文件可以只保留在本地并加入 `.gitignore`。
 
 `windows.window` 设置窗口初始标题、位置、尺寸边界、是否可缩放、是否透明、是否置顶、
 是否居中以及创建时是否可见：
