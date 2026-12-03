@@ -1,4 +1,5 @@
 import { KSM } from '../bridge/ksm.js';
+import { MAX_REQUEST_TIMEOUT_MS } from '../bridge/bus.js';
 import { assertBoolean, assertString, assertStringArray } from './guards.js';
 import type {
   KSMDirectoryFilter,
@@ -29,13 +30,13 @@ function assertFilters(
 export function message(args: { title: string; message: string }): Promise<{ confirmed: boolean }> {
   assertString(args.title, 'title');
   assertString(args.message, 'message');
-  return KSM.invoke('dialog.message', args);
+  return KSM.invoke('dialog.message', args, MAX_REQUEST_TIMEOUT_MS);
 }
 
 export function confirm(args: { title: string; message: string }): Promise<{ confirmed: boolean }> {
   assertString(args.title, 'title');
   assertString(args.message, 'message');
-  return KSM.invoke('dialog.confirm', args);
+  return KSM.invoke('dialog.confirm', args, MAX_REQUEST_TIMEOUT_MS);
 }
 
 export function openFile(args: { filters?: string[] } = {}): Promise<{ file: string | null }> {
@@ -44,14 +45,14 @@ export function openFile(args: { filters?: string[] } = {}): Promise<{ file: str
       assertString(filter, 'filters');
     }
   }
-  return KSM.invoke('dialog.openFile', args);
+  return KSM.invoke('dialog.openFile', args, MAX_REQUEST_TIMEOUT_MS);
 }
 
 export function saveFile(args: { suggestedName?: string } = {}): Promise<{ file: string | null }> {
   if (args.suggestedName !== undefined) {
     assertString(args.suggestedName, 'suggestedName');
   }
-  return KSM.invoke('dialog.saveFile', args);
+  return KSM.invoke('dialog.saveFile', args, MAX_REQUEST_TIMEOUT_MS);
 }
 
 export function openFolder(
@@ -61,7 +62,7 @@ export function openFolder(
     assertBoolean(args.persist, 'persist');
   }
   assertFilters(args.filters, 'filters');
-  return KSM.invoke('dialog.openFolder', args, 60000);
+  return KSM.invoke('dialog.openFolder', args, MAX_REQUEST_TIMEOUT_MS);
 }
 
 export function openFiles(
@@ -70,5 +71,5 @@ export function openFiles(
   if (args.filters !== undefined) {
     assertStringArray(args.filters, 'filters', 128);
   }
-  return KSM.invoke('dialog.openFiles', args, 60000);
+  return KSM.invoke('dialog.openFiles', args, MAX_REQUEST_TIMEOUT_MS);
 }

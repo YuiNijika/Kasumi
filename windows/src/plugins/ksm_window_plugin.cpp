@@ -1,5 +1,6 @@
 #include "ksm_window_plugin.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -26,8 +27,11 @@ std::shared_ptr<KSMHostServices> RequireHost(
     );
 }
 
-void RequirePermission(const KSMPluginContext& context) {
-    if (context.has_permission && context.has_permission("window.control")) {
+void RequirePermission(
+    const KSMPluginContext& context,
+    const char* permission
+) {
+    if (context.has_permission && context.has_permission(permission)) {
         return;
     }
     throw KSMHostException(
@@ -84,6 +88,52 @@ KSMWindowSize WindowSizeArg(const Json& args) {
     };
 }
 
+std::string WindowIdArg(const Json& args) {
+    if (!args.contains("windowId") || args.at("windowId").is_null()) {
+        return {};
+    }
+    if (!args.at("windowId").is_string()) {
+        throw KSMHostException(
+            "INVALID_ARGS",
+            "windowId must be a string."
+        );
+    }
+    return args.at("windowId").get<std::string>();
+}
+
+std::string ResizeDirectionArg(const Json& args) {
+    if (!args.contains("direction") || !args.at("direction").is_string()) {
+        throw KSMHostException(
+            "INVALID_ARGS",
+            "direction must be a string."
+        );
+    }
+    const std::string direction = args.at("direction").get<std::string>();
+    static const std::vector<std::string> allowed_directions = {
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "topLeft",
+        "topRight",
+        "bottomLeft",
+        "bottomRight"
+    };
+    if (
+        std::find(
+            allowed_directions.begin(),
+            allowed_directions.end(),
+            direction
+        ) == allowed_directions.end()
+    ) {
+        throw KSMHostException(
+            "INVALID_ARGS",
+            "direction is not a supported resize direction."
+        );
+    }
+    return direction;
+}
+
 }
 
 const std::string& KSMWindowPlugin::Id() const {
@@ -97,6 +147,8 @@ const std::vector<std::string>& KSMWindowPlugin::Commands() const {
         "window.minimize",
         "window.maximize",
         "window.setSize",
+        "window.startDragging",
+        "window.startResizing",
         "window.close"
     };
     return commands;
@@ -114,10 +166,9 @@ Json KSMWindowPlugin::Handle(
     const Json& args,
     const KSMPluginContext& context
 ) {
-    RequirePermission(context);
-    const auto host = RequireHost(context);
-
     if (command == "window.setTitle") {
+        RequirePermission(context, "window.control");
+        const auto host = RequireHost(context);
         if (!args.contains("title") || !args.at("title").is_string()) {
             throw KSMHostException("INVALID_ARGS", "title is required.");
         }
@@ -129,13 +180,43 @@ Json KSMWindowPlugin::Handle(
         }};
     }
     if (command == "window.minimize") {
+        RequirePermission(context, "window.control");
+        const auto host = RequireHost(context);
         return Json{{"updated", host->MinimizeWindow()}};
     }
     if (command == "window.maximize") {
+        RequirePermission(context, "window.control");
+        const auto host = RequireHost(context);
         return Json{{"updated", host->MaximizeWindow()}};
     }
     if (command == "window.setSize") {
+        RequirePermission(context, "window.control");
+        const auto host = RequireHost(context);
         return Json{{"updated", host->SetWindowSize(WindowSizeArg(args))}};
     }
+    if (command == "window.startDragging") {
+        const std::string window_id = WindowIdArg(args);
+        RequirePermission(
+            context,
+            window_id.empty() ? "window.control" : "window.manage"
+        );
+        const auto host = RequireHost(context);
+        return Json{{"dragging", host->StartWindowDrag(window_id)}};
+    }
+    if (command == "window.startResizing") {
+        const std::string direction = ResizeDirectionArg(args);
+        const std::string window_id = WindowIdArg(args);
+        RequirePermission(
+            context,
+            window_id.empty() ? "window.control" : "window.manage"
+        );
+        const auto host = RequireHost(context);
+        return Json{{
+            "resizing",
+            host->StartWindowResize(window_id, direction)
+        }};
+    }
+    RequirePermission(context, "window.control");
+    const auto host = RequireHost(context);
     return Json{{"closed", host->CloseWindow()}};
 }

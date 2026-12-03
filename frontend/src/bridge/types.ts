@@ -896,20 +896,19 @@ export interface KSMUpdaterStatusPayload {
 
 export interface KSMDeepLink {
   url: string;
-  source: 'coldStart' | 'runtime' | 'secondInstance';
 }
 
 export interface KSMPendingDeepLinkResult {
-  pending: KSMDeepLink | null;
+  url: string | null;
 }
 
 export interface KSMDeepLinkReceivedPayload {
-  link: KSMDeepLink;
+  url: string;
 }
 
 export interface KSMSecondInstanceReceivedPayload {
   args: string[];
-  link: KSMDeepLink | null;
+  url: string | null;
 }
 
 export interface KSMDeepLinksApi {

@@ -26,6 +26,23 @@ using Json = nlohmann::json;
 constexpr long long kDefaultTimeoutMs = 10000;
 constexpr long long kMaxTimeoutMs = 600000;
 
+bool IsInteractiveDialogCommand(const Json& request) {
+    if (!request.is_object()) {
+        return false;
+    }
+    const auto command = request.find("cmd");
+    if (command == request.end() || !command->is_string()) {
+        return false;
+    }
+    const std::string& value = command->get_ref<const std::string&>();
+    return value == "dialog.message" ||
+        value == "dialog.confirm" ||
+        value == "dialog.openFile" ||
+        value == "dialog.saveFile" ||
+        value == "dialog.openFolder" ||
+        value == "dialog.openFiles";
+}
+
 void SendError(
     const Json& id,
     const std::string& code,
@@ -279,7 +296,9 @@ KSMWebViewHost::~KSMWebViewHost() {
 void KSMWebViewHost::OnMessageReceived(const std::string& message) {
     const Json request = Json::parse(message, nullptr, false);
     std::string id;
-    long long timeout_ms = kDefaultTimeoutMs;
+    long long timeout_ms = IsInteractiveDialogCommand(request)
+        ? kMaxTimeoutMs
+        : kDefaultTimeoutMs;
     if (request.is_object()) {
         const auto id_iterator = request.find("id");
         if (id_iterator != request.end() && id_iterator->is_string()) {

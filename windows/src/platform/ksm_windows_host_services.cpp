@@ -55,6 +55,7 @@ constexpr std::size_t kMaxInlineResponseBytes = 60 * 1024;
 constexpr std::size_t kMaxRequestResponseBytes = 100 * 1024 * 1024;
 constexpr DWORD kTrayCallbackMessage = WM_APP + 0x4C;
 constexpr UINT kFirstHotkeyId = 0x4B60;
+constexpr UINT kLastHotkeyId = 0xBFFF;
 constexpr wchar_t kAudioAlias[] = L"kasumi_audio";
 constexpr int kApplicationIconResource = 101;
 constexpr int kTrayIconResource = 102;
@@ -88,6 +89,13 @@ std::optional<std::wstring> QueryRequestHeader(
     HINTERNET request,
     DWORD header
 );
+
+HWND ResolveHotkeyTargetWindow(HWND window) {
+    const HWND root = window
+        ? GetAncestor(window, GA_ROOTOWNER)
+        : nullptr;
+    return root ? root : window;
+}
 
 std::wstring ToWide(const std::string& value) {
     if (value.empty()) {
@@ -347,7 +355,24 @@ std::optional<std::filesystem::path> ResolveScopeTarget(
     return target;
 }
 
-std::optional<std::pair<UINT, std::string>> ParseHotkey(
+std::optional<UINT> ParseFunctionKey(const std::string& normalized) {
+    if (normalized.size() < 2 || normalized[0] != 'f') {
+        return std::nullopt;
+    }
+    UINT number = 0;
+    for (const char character : normalized.substr(1)) {
+        if (character < '0' || character > '9') {
+            return std::nullopt;
+        }
+        number = number * 10 + static_cast<UINT>(character - '0');
+    }
+    if (number < 1 || number > 24) {
+        return std::nullopt;
+    }
+    return static_cast<UINT>(VK_F1 + number - 1);
+}
+
+std::optional<std::pair<UINT, UINT>> ParseHotkey(
     const std::string& shortcut
 ) {
     static const std::unordered_map<std::string, UINT> modifiers = {
@@ -355,10 +380,43 @@ std::optional<std::pair<UINT, std::string>> ParseHotkey(
         {"control", MOD_CONTROL},
         {"alt", MOD_ALT},
         {"shift", MOD_SHIFT},
-        {"win", MOD_WIN}
+        {"win", MOD_WIN},
+        {"super", MOD_WIN},
+        {"meta", MOD_WIN}
+    };
+    static const std::unordered_map<std::string, UINT> keys = {
+        {"space", VK_SPACE},
+        {"left", VK_LEFT},
+        {"right", VK_RIGHT},
+        {"up", VK_UP},
+        {"down", VK_DOWN},
+        {"home", VK_HOME},
+        {"end", VK_END},
+        {"pageup", VK_PRIOR},
+        {"pagedown", VK_NEXT},
+        {"insert", VK_INSERT},
+        {"delete", VK_DELETE},
+        {"backspace", VK_BACK},
+        {"tab", VK_TAB},
+        {"enter", VK_RETURN},
+        {"esc", VK_ESCAPE},
+        {"escape", VK_ESCAPE}
+    };
+    static const std::unordered_map<char, UINT> punctuation = {
+        {'`', VK_OEM_3},
+        {'-', VK_OEM_MINUS},
+        {'=', VK_OEM_PLUS},
+        {'[', VK_OEM_4},
+        {']', VK_OEM_6},
+        {'\\', VK_OEM_5},
+        {';', VK_OEM_1},
+        {'\'', VK_OEM_7},
+        {',', VK_OEM_COMMA},
+        {'.', VK_OEM_PERIOD},
+        {'/', VK_OEM_2}
     };
     UINT modifier_value = 0;
-    std::string key;
+    std::optional<UINT> key;
     std::istringstream stream(shortcut);
     std::string token;
     while (std::getline(stream, token, '+')) {
@@ -368,25 +426,45 @@ std::optional<std::pair<UINT, std::string>> ParseHotkey(
             modifier_value |= modifier->second;
             continue;
         }
-        if (!key.empty() || token.size() != 1) {
+        if (key || token.empty()) {
             return std::nullopt;
         }
-        key = token;
-    }
-    if (key.empty() || modifier_value == 0) {
+        const auto named = keys.find(normalized);
+        if (named != keys.end()) {
+            key = named->second;
+            continue;
+        }
+        if (token.size() == 1) {
+            const char character = static_cast<char>(
+                std::toupper(static_cast<unsigned char>(token[0]))
+            );
+            if (
+                (character >= 'A' && character <= 'Z') ||
+                (character >= '0' && character <= '9')
+            ) {
+                key = static_cast<UINT>(character);
+                continue;
+            }
+            const auto symbol = punctuation.find(token[0]);
+            if (symbol != punctuation.end()) {
+                key = symbol->second;
+                continue;
+            }
+        }
+        if (const auto function = ParseFunctionKey(normalized)) {
+            key = function;
+            continue;
+        }
         return std::nullopt;
     }
-    const char character = static_cast<char>(std::toupper(key[0]));
-    if (
-        (character >= 'A' && character <= 'Z') ||
-        (character >= '0' && character <= '9')
-    ) {
-        return std::make_pair(
-            modifier_value,
-            std::string(1, character)
-        );
+    if (!key) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    const bool function_key = *key >= VK_F1 && *key <= VK_F24;
+    if (modifier_value == 0 && !function_key) {
+        return std::nullopt;
+    }
+    return std::make_pair(modifier_value, *key);
 }
 
 bool IsPublicIpv4(const unsigned char* bytes) {
@@ -513,17 +591,69 @@ std::wstring BuildFilter(const std::vector<std::string>& filters) {
         return all_files + L'\0' + all_patterns + L'\0' + L'\0';
     }
 
+    auto trim = [](const std::wstring& value) {
+        const auto first = value.find_first_not_of(L" \t\r\n");
+        if (first == std::wstring::npos) {
+            return std::wstring();
+        }
+        const auto last = value.find_last_not_of(L" \t\r\n");
+        return value.substr(first, last - first + 1);
+    };
+    auto pattern_for = [&trim](const std::wstring& raw) {
+        const std::wstring value = trim(raw);
+        if (value.empty() || value == L"*" || value == L"*.*") {
+            return std::wstring(L"*.*");
+        }
+        if (
+            value.find(L'*') != std::wstring::npos ||
+            value.find(L'?') != std::wstring::npos
+        ) {
+            return value;
+        }
+        std::wstring pattern;
+        std::size_t start = 0;
+        while (start <= value.size()) {
+            const std::size_t end = value.find_first_of(L";,", start);
+            std::wstring extension = trim(value.substr(
+                start,
+                end == std::wstring::npos ? std::wstring::npos : end - start
+            ));
+            if (!extension.empty()) {
+                if (extension.front() == L'.') {
+                    extension.erase(extension.begin());
+                }
+                if (!extension.empty()) {
+                    if (!pattern.empty()) {
+                        pattern.push_back(L';');
+                    }
+                    pattern.append(L"*.");
+                    pattern.append(extension);
+                }
+            }
+            if (end == std::wstring::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+        return pattern.empty() ? std::wstring(L"*.*") : pattern;
+    };
+
     std::wstring result;
     for (const auto& filter : filters) {
-        const std::wstring wide_filter = ToWide(filter);
+        const std::wstring wide_filter = trim(ToWide(filter));
         if (wide_filter.empty()) {
             continue;
         }
+        const std::wstring pattern = pattern_for(wide_filter);
         result.append(wide_filter);
         result.push_back(L'\0');
-        result.append(wide_filter);
+        result.append(pattern);
         result.push_back(L'\0');
     }
+    result.append(all_files);
+    result.push_back(L'\0');
+    result.append(all_patterns);
+    result.push_back(L'\0');
     result.push_back(L'\0');
     if (result.size() == 1) {
         return all_files + L'\0' + all_patterns + L'\0' + L'\0';
@@ -604,6 +734,13 @@ bool IsFullscreenWindow(HWND window) {
 
 }
 
+#if defined(KASUMI_ENABLE_TEST_HOOKS)
+std::optional<std::pair<UINT, UINT>>
+KSMWindowsHostServices::ParseHotkeyForTest(const std::string& shortcut) {
+    return ParseHotkey(shortcut);
+}
+#endif
+
 KSMWindowsHostServices::KSMWindowsHostServices(
     HWND window,
     std::vector<std::string> allowed_external_origins,
@@ -649,8 +786,35 @@ KSMWindowsHostServices::KSMWindowsHostServices(
 }
 
 KSMWindowsHostServices::~KSMWindowsHostServices() {
+    ShutdownHotkeys();
     std::lock_guard lock(audio_mutex_);
     MciCommand(L"close kasumi_audio");
+}
+
+void KSMWindowsHostServices::ShutdownHotkeys() {
+    const HWND hotkey_target = ResolveHotkeyTargetWindow(window_);
+    if (hotkey_target && IsWindow(hotkey_target)) {
+        const DWORD target_thread = GetWindowThreadProcessId(
+            hotkey_target,
+            nullptr
+        );
+        if (target_thread == GetCurrentThreadId()) {
+            std::lock_guard lock(capability_mutex_);
+            UnregisterAllHotkeysOnUiThread();
+        } else if (ui_thread_runner_) {
+            (void)ui_thread_runner_([this] {
+                std::lock_guard lock(capability_mutex_);
+                UnregisterAllHotkeysOnUiThread();
+            });
+        }
+    }
+}
+
+void KSMWindowsHostServices::SetUiThreadRunner(
+    std::function<bool(std::function<void()>)> runner
+) {
+    std::lock_guard lock(capability_mutex_);
+    ui_thread_runner_ = std::move(runner);
 }
 
 void KSMWindowsHostServices::SetEventDispatcher(
@@ -1322,6 +1486,32 @@ std::optional<KSMFileScope> KSMWindowsHostServices::OpenFolder(
         "app://scope/" + id,
         {}
     };
+}
+
+std::optional<std::string> KSMWindowsHostServices::PickFilePath(
+    const std::vector<std::string>& filters
+) {
+    const auto picked = OpenFile(filters);
+    if (!picked) {
+        return std::nullopt;
+    }
+    const auto resolved = ResolvePicked(*picked);
+    if (!resolved) {
+        return std::nullopt;
+    }
+    return ToUtf8(resolved->wstring());
+}
+
+std::optional<std::string> KSMWindowsHostServices::PickFolderPath() {
+    const auto scope = OpenFolder({});
+    if (!scope) {
+        return std::nullopt;
+    }
+    const auto resolved = ResolveScope(scope->path);
+    if (!resolved) {
+        return std::nullopt;
+    }
+    return ToUtf8(resolved->root.wstring());
 }
 
 std::optional<KSMFileScope> KSMWindowsHostServices::OpenFiles(
@@ -2754,15 +2944,52 @@ bool KSMWindowsHostServices::RegisterGlobalShortcut(
     if (!parsed || !window_) {
         return false;
     }
-    std::lock_guard lock(capability_mutex_);
-    if (hotkeys_.contains(shortcut)) {
+    std::function<bool(std::function<void()>)> runner;
+    {
+        std::lock_guard lock(capability_mutex_);
+        if (hotkeys_.contains(shortcut)) {
+            return true;
+        }
+        runner = ui_thread_runner_;
+    }
+    if (!runner) {
         return false;
     }
-    int hotkey_id = static_cast<int>(kFirstHotkeyId + hotkey_ids_.size());
-    const UINT key = static_cast<UINT>(
-        static_cast<unsigned char>(parsed->second[0])
-    );
-    if (!RegisterHotKey(window_, hotkey_id, parsed->first, key)) {
+    bool registered = false;
+    if (!runner([this, shortcut, parsed, &registered] {
+            std::lock_guard lock(capability_mutex_);
+            registered = RegisterGlobalShortcutOnUiThread(
+                shortcut,
+                *parsed
+            );
+        })) {
+        return false;
+    }
+    return registered;
+}
+
+bool KSMWindowsHostServices::RegisterGlobalShortcutOnUiThread(
+    const std::string& shortcut,
+    const std::pair<UINT, UINT>& parsed
+) {
+    if (hotkeys_.contains(shortcut)) {
+        return true;
+    }
+    const HWND hotkey_target = ResolveHotkeyTargetWindow(window_);
+    if (!hotkey_target) {
+        return false;
+    }
+    static std::atomic<UINT> next_hotkey_id{kFirstHotkeyId};
+    const UINT hotkey_id = next_hotkey_id.fetch_add(1);
+    if (hotkey_id > kLastHotkeyId) {
+        return false;
+    }
+    if (!RegisterHotKey(
+            hotkey_target,
+            static_cast<int>(hotkey_id),
+            parsed.first | MOD_NOREPEAT,
+            parsed.second
+        )) {
         return false;
     }
     hotkeys_.insert(shortcut);
@@ -2773,7 +3000,27 @@ bool KSMWindowsHostServices::RegisterGlobalShortcut(
 bool KSMWindowsHostServices::UnregisterGlobalShortcut(
     const std::string& shortcut
 ) {
-    std::lock_guard lock(capability_mutex_);
+    std::function<bool(std::function<void()>)> runner;
+    {
+        std::lock_guard lock(capability_mutex_);
+        runner = ui_thread_runner_;
+    }
+    if (!runner) {
+        return false;
+    }
+    bool unregistered = false;
+    if (!runner([this, shortcut, &unregistered] {
+            std::lock_guard lock(capability_mutex_);
+            unregistered = UnregisterGlobalShortcutOnUiThread(shortcut);
+        })) {
+        return false;
+    }
+    return unregistered;
+}
+
+bool KSMWindowsHostServices::UnregisterGlobalShortcutOnUiThread(
+    const std::string& shortcut
+) {
     const auto iterator = std::find_if(
         hotkey_ids_.begin(),
         hotkey_ids_.end(),
@@ -2782,12 +3029,28 @@ bool KSMWindowsHostServices::UnregisterGlobalShortcut(
         }
     );
     if (iterator == hotkey_ids_.end() ||
-        !UnregisterHotKey(window_, iterator->first)) {
+        !ResolveHotkeyTargetWindow(window_) ||
+        !UnregisterHotKey(
+            ResolveHotkeyTargetWindow(window_),
+            iterator->first
+        )) {
         return false;
     }
     hotkey_ids_.erase(iterator);
     hotkeys_.erase(shortcut);
     return true;
+}
+
+void KSMWindowsHostServices::UnregisterAllHotkeysOnUiThread() {
+    const HWND hotkey_target = ResolveHotkeyTargetWindow(window_);
+    for (const auto& [hotkey_id, shortcut] : hotkey_ids_) {
+        (void)shortcut;
+        if (hotkey_target) {
+            UnregisterHotKey(hotkey_target, hotkey_id);
+        }
+    }
+    hotkey_ids_.clear();
+    hotkeys_.clear();
 }
 
 bool KSMWindowsHostServices::InstallUpdate(

@@ -80,6 +80,7 @@ public:
       InitializationCallback callback = {});
   bool DestroyView(std::uint64_t window_id);
   void Close();
+  void PushDeepLink(const std::string &url);
 
   std::uint64_t window_id() const noexcept;
   std::size_t view_count() const noexcept;
@@ -120,6 +121,7 @@ public:
   HWND window() const noexcept;
   RECT bounds() const noexcept;
   void DispatchSystemMessage(unsigned int message, std::uintptr_t wparam);
+  void PushDeepLink(const std::string &url);
   bool is_initialized() const noexcept;
   bool is_visible() const noexcept;
   bool fills_parent() const noexcept;

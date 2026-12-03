@@ -22,6 +22,10 @@ import {
   releaseScope as releaseFsScope
 } from '../api/fs.js';
 import {
+  message as showDialogMessage,
+  confirm as confirmDialog,
+  openFile as openDialogFile,
+  saveFile as saveDialogFile,
   openFolder,
   openFiles
 } from '../api/dialog.js';
@@ -261,10 +265,10 @@ export class KSM {
     }
   };
   public static readonly dialog: KSMDialogApi = {
-    message: (args): Promise<{ confirmed: boolean }> => KSM.invoke('dialog.message', args),
-    confirm: (args): Promise<{ confirmed: boolean }> => KSM.invoke('dialog.confirm', args),
-    openFile: (args = {}): Promise<{ file: string | null }> => KSM.invoke('dialog.openFile', args),
-    saveFile: (args = {}): Promise<{ file: string | null }> => KSM.invoke('dialog.saveFile', args),
+    message: (args): Promise<{ confirmed: boolean }> => showDialogMessage(args),
+    confirm: (args): Promise<{ confirmed: boolean }> => confirmDialog(args),
+    openFile: (args = {}): Promise<{ file: string | null }> => openDialogFile(args),
+    saveFile: (args = {}): Promise<{ file: string | null }> => saveDialogFile(args),
     openFolder: (args = {}) => openFolder(args),
     openFiles: (args = {}) => openFiles(args)
   };

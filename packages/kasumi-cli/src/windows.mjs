@@ -639,7 +639,7 @@ async function visualStudioBuildEnvironment(vcvars, baseEnvironment, projectRoot
   try {
     const result = spawnSync(
       process.env.ComSpec ?? 'cmd.exe',
-      ['/d', '/s', '/c', script],
+      ['/d', '/c', script],
       {
         env: { ...baseEnvironment, KASUMI_VCVARS: vcvars },
         encoding: 'utf8',

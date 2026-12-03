@@ -12,6 +12,7 @@
 #include <mutex>
 #include <set>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ksm_host_services.h"
@@ -50,6 +51,10 @@ public:
     std::optional<std::string> OpenFile(
         const std::vector<std::string>& filters
     ) override;
+    std::optional<std::string> PickFilePath(
+        const std::vector<std::string>& filters
+    ) override;
+    std::optional<std::string> PickFolderPath() override;
     std::optional<std::string> SaveFile(
         const std::string& suggested_name
     ) override;
@@ -157,6 +162,10 @@ public:
     bool ConfigureTray(const KSMTrayConfig& config) override;
     bool TrayShow() override;
     bool TrayHide() override;
+    void ShutdownHotkeys();
+    void SetUiThreadRunner(
+        std::function<bool(std::function<void()>)> runner
+    );
     bool RegisterGlobalShortcut(const std::string& shortcut) override;
     bool UnregisterGlobalShortcut(const std::string& shortcut) override;
     bool InstallUpdate(
@@ -239,6 +248,9 @@ public:
     void CancelRequestWithScope(const std::string& request_id) override;
 
 #if defined(KASUMI_ENABLE_TEST_HOOKS)
+    static std::optional<std::pair<UINT, UINT>> ParseHotkeyForTest(
+        const std::string& shortcut
+    );
     void SetDownloadTestGate(std::function<void()> gate) {
         std::lock_guard lock(download_test_gate_mutex_);
         download_test_gate_ = std::move(gate);
@@ -307,6 +319,14 @@ private:
         const std::string& event,
         const std::string& payload
     );
+    bool RegisterGlobalShortcutOnUiThread(
+        const std::string& shortcut,
+        const std::pair<UINT, UINT>& parsed
+    );
+    bool UnregisterGlobalShortcutOnUiThread(
+        const std::string& shortcut
+    );
+    void UnregisterAllHotkeysOnUiThread();
 
     HWND window_;
     std::shared_ptr<KSMWindowRegistry> window_registry_;
@@ -329,6 +349,7 @@ private:
     std::deque<std::string> pending_deep_links_;
     std::set<std::string> hotkeys_;
     std::unordered_map<int, std::string> hotkey_ids_;
+    std::function<bool(std::function<void()>)> ui_thread_runner_;
     std::vector<KSMTrayMenuItem> tray_items_;
     mutable std::mutex audio_mutex_;
     std::string audio_source_;

@@ -2552,10 +2552,67 @@
             ]
           },
           "headers": {
-            "type": "object"
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "additionalProperties": false
+            }
           },
           "body": {
-            "type": "string"
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "text",
+                  "json",
+                  "file"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "value": {
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "file": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "response": {
+            "type": "string",
+            "enum": [
+              "text",
+              "json",
+              "file",
+              "empty"
+            ]
           },
           "timeoutMs": {
             "type": "integer"
@@ -2573,26 +2630,67 @@
             "type": "integer"
           },
           "headers": {
-            "type": "object"
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "additionalProperties": false
+            }
           },
           "body": {
-            "type": "string"
-          },
-          "file": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "bytes": {
-            "type": "number"
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "text",
+                  "json",
+                  "file"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "value": {
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "file": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "status",
           "headers",
-          "body",
-          "bytes"
+          "body"
         ],
         "additionalProperties": false
       },
@@ -2621,10 +2719,58 @@
             ]
           },
           "headers": {
-            "type": "object"
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "additionalProperties": false
+            }
           },
           "body": {
-            "type": "string"
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "text",
+                  "json",
+                  "file"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "value": {
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "file": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
           },
           "path": {
             "type": "string"
@@ -4160,6 +4306,7 @@
         "app.deepLink"
       ],
       "platforms": [
+        "windows",
         "android"
       ],
       "since": "26.11.5"
@@ -4532,6 +4679,7 @@
         "additionalProperties": false
       },
       "platforms": [
+        "windows",
         "android"
       ],
       "since": "26.11.5"

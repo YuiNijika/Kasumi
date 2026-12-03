@@ -296,6 +296,38 @@ export class MockHost {
       }));
       return;
     }
+    if (request.cmd === 'http.request') {
+      const url = this.stringArg(request.args, 'url');
+      try {
+        assertHttpUrl(url, 'url', true);
+        const parsed = new URL(url);
+        if (`${parsed.protocol}//${parsed.host}` !== 'https://example.com') {
+          throw new Error('origin');
+        }
+      } catch {
+        send(this.error(id, 'PERMISSION_DENIED', 'The URL origin is not allowlisted.'));
+        return;
+      }
+      const args = isRecord(request.args) ? request.args : {};
+      const headers = Array.isArray(args.headers) ? args.headers : [];
+      const body = isRecord(args.body) ? args.body : null;
+      send(this.ok(id, {
+        status: 200,
+        headers: [{ name: 'content-type', value: 'application/json' }],
+        body: {
+          kind: 'json',
+          value: {
+            ok: true,
+            method: typeof args.method === 'string' ? args.method : 'GET',
+            headerNames: headers.map((header) =>
+              isRecord(header) ? header.name : null
+            ),
+            requestBody: body
+          }
+        }
+      }));
+      return;
+    }
     if (request.cmd === 'shell.openExternal') {
       const url = this.stringArg(request.args, 'url');
       let origin: string;

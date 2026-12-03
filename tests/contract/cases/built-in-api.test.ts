@@ -197,6 +197,55 @@ export async function runBuiltInApiCases(
   if (overwritten.bytes !== 8) {
     throw new Error('http.download did not allow an explicit overwrite.');
   }
+  const httpResponse = await adapter.invoke<{
+    status: number;
+    headers: { name: string; value: string }[];
+    body: {
+      kind: string;
+      text?: string;
+      value?: {
+        ok?: boolean;
+        method?: string;
+        headerNames?: (string | null)[];
+        requestBody?: { kind?: string; value?: unknown };
+      };
+    };
+  }>('http.request', {
+    url: 'https://example.com/api/contract',
+    method: 'POST',
+    headers: [
+      { name: 'Content-Type', value: 'application/json' },
+      { name: 'Accept', value: 'application/json' }
+    ],
+    body: {
+      kind: 'json',
+      value: { contract: true }
+    },
+    response: 'json',
+    timeoutMs: 10000
+  });
+  if (
+    httpResponse.status !== 200 ||
+    httpResponse.headers[0]?.name !== 'content-type' ||
+    httpResponse.body.kind !== 'json'
+  ) {
+    throw new Error('http.request did not accept structured headers and body.');
+  }
+  const echo = httpResponse.body.value;
+  if (
+    !echo?.ok ||
+    echo.method !== 'POST' ||
+    echo.headerNames?.length !== 2 ||
+    echo.requestBody?.kind !== 'json'
+  ) {
+    throw new Error('http.request did not forward the structured payload.');
+  }
+  await expectError(
+    adapter.invoke('http.request', {
+      url: 'https://example.com.evil.test/api/contract'
+    }),
+    'PERMISSION_DENIED'
+  );
   const directories = await adapter.invoke<{
     data: string;
     cache: string;

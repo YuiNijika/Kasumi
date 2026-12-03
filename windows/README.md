@@ -265,6 +265,9 @@ const std::string response = KSM::Invoke(
 
 文件选择器同一时间只接受一个活动请求；已有选择器未完成时，新的 `dialog.openFile` 或
 `dialog.saveFile` 返回 `BUSY`，不会静默返回 `null` 或覆盖待处理状态。
+`dialog.message`、`dialog.confirm`、`dialog.openFile`、`dialog.saveFile`、
+`dialog.openFolder` 与 `dialog.openFiles` 属于交互式命令，未显式传入 `timeoutMs` 时按
+ `1..600000` 的最大值处理；显式传入的 `timeoutMs` 仍然优先。
 
 ```cpp
 const auto roots = KSM::Path::Dirs();

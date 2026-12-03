@@ -1621,6 +1621,12 @@ struct KSMWebView2View::Impl
             });
         }
     );
+    ui_thread_id_ = GetCurrentThreadId();
+    services->SetUiThreadRunner(
+        [this](std::function<void()> task) {
+            return RunOnUiThreadSync(std::move(task));
+        }
+    );
     desired_bounds = options.bounds;
     if (!options.start_url.empty()) {
       this->start_url = std::move(options.start_url);
@@ -2296,6 +2302,50 @@ struct KSMWebView2View::Impl
     PostMessageW(target, kRunUiTaskMessage, 0, 0);
   }
 
+  bool RunOnUiThreadSync(std::function<void()> task) {
+    if (GetCurrentThreadId() == ui_thread_id_) {
+      try {
+        task();
+        return true;
+      } catch (...) {
+        return false;
+      }
+    }
+    auto result = std::make_shared<std::promise<bool>>();
+    auto future = result->get_future();
+    HWND target = nullptr;
+    {
+      std::lock_guard lock(ui_mutex);
+      if (closed || !window) {
+        return false;
+      }
+      ui_tasks.push_back(
+          [task = std::move(task), result] {
+            try {
+              task();
+              result->set_value(true);
+            } catch (...) {
+              result->set_value(false);
+            }
+          }
+      );
+      target = window;
+    }
+    DWORD_PTR message_result = 0;
+    if (!SendMessageTimeoutW(
+            target,
+            kRunUiTaskMessage,
+            0,
+            0,
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            5000,
+            &message_result
+        )) {
+      return false;
+    }
+    return future.get();
+  }
+
   void Complete(bool success, const std::string &message) {
     if (completed) {
       return;
@@ -2386,6 +2436,9 @@ struct KSMWebView2View::Impl
   void Close() {
     if (closed && !window) {
       return;
+    }
+    if (services) {
+      services->ShutdownHotkeys();
     }
     closed = true;
     if (window_registry) {
@@ -2492,6 +2545,7 @@ struct KSMWebView2View::Impl
       COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT};
   std::mutex ui_mutex;
   std::deque<std::function<void()>> ui_tasks;
+  DWORD ui_thread_id_ = 0;
   InitializationCallback completion;
   bool initializing = false;
   bool completed = false;
@@ -2701,6 +2755,12 @@ struct KSMWebView2Host::Impl
     auto view = std::shared_ptr<KSMWebView2View>(
         new KSMWebView2View(std::move(state)));
     views[view->window_id()] = view;
+    if (!pending_deep_links_.empty()) {
+      for (const auto &link : pending_deep_links_) {
+        view->PushDeepLink(link);
+      }
+      pending_deep_links_.clear();
+    }
     if (!view->Initialize(std::move(callback))) {
       views.erase(view->window_id());
       failed_views_.push_back(std::move(view));
@@ -3125,10 +3185,13 @@ struct KSMWebView2Host::Impl
       self->LayoutFillViews();
     } else if (message == kRunUiTaskMessage) {
       self->RunHostUiTasks();
-    } else if (
-        message == WM_HOTKEY ||
-        message == WM_APP + 0x4C
-    ) {
+    } else if (message == WM_HOTKEY) {
+      self->DispatchSystemMessage(
+          message,
+          static_cast<std::uintptr_t>(wparam)
+      );
+      return 0;
+    } else if (message == WM_APP + 0x4C) {
       self->DispatchSystemMessage(
           message,
           static_cast<std::uintptr_t>(wparam)
@@ -3161,6 +3224,7 @@ struct KSMWebView2Host::Impl
   ComPtr<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>
       environment_handler;
   std::unordered_map<std::uint64_t, std::shared_ptr<KSMWebView2View>> views;
+  std::deque<std::string> pending_deep_links_;
   std::vector<std::shared_ptr<KSMWebView2View>> failed_views_;
   std::unordered_map<std::string, std::unique_ptr<SecondaryWindow>>
       secondary_windows_;
@@ -3224,6 +3288,12 @@ void KSMWebView2View::DispatchSystemMessage(
     impl_->services->DispatchSystemMessage(message, wparam);
 }
 
+void KSMWebView2View::PushDeepLink(const std::string &url) {
+  if (impl_ && impl_->services && !url.empty()) {
+    impl_->services->PushDeepLink(url);
+  }
+}
+
 bool KSMWebView2View::is_initialized() const noexcept {
   return impl_->webview && !impl_->closed;
 }
@@ -3284,6 +3354,21 @@ bool KSMWebView2Host::DestroyView(std::uint64_t window_id) {
 }
 
 void KSMWebView2Host::Close() { impl_->Close(); }
+
+void KSMWebView2Host::PushDeepLink(const std::string &url) {
+  if (!impl_ || url.empty()) {
+    return;
+  }
+  if (impl_->views.empty()) {
+    impl_->pending_deep_links_.push_back(url);
+    return;
+  }
+  for (const auto &entry : impl_->views) {
+    if (entry.second) {
+      entry.second->PushDeepLink(url);
+    }
+  }
+}
 
 std::uint64_t KSMWebView2Host::window_id() const noexcept {
   return impl_->default_view ? impl_->default_view->window_id() : 0;

@@ -136,7 +136,8 @@
     "event.emit",
     "tray.configure",
     "updater.install",
-    "app.openDevtools"
+    "app.openDevtools",
+    "app.deepLink.getPending"
   ],
   "android": [
     "ping",
@@ -594,6 +595,7 @@
         "additionalProperties": false
       },
       "platforms": [
+        "windows",
         "android"
       ],
       "since": "26.11.5"

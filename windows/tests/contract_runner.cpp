@@ -148,6 +148,13 @@ private:
 
 class BlockingHostServices final : public KSMHostServices {
 public:
+    std::string dragged_window_id;
+    std::string resized_window_id;
+    std::string resized_direction;
+    bool http_request_supported = false;
+    KSMHttpRequestSpec captured_http_request;
+    std::deque<std::string> pending_deep_links;
+
     std::string AppVersion() const override {
         return KASUMI_VERSION_STRING;
     }
@@ -283,12 +290,54 @@ public:
         return url.starts_with("https://example.com/");
     }
 
+    std::optional<KSMHttpResponse> HttpRequest(
+        const KSMHttpRequestSpec& request,
+        const std::string&
+    ) override {
+        captured_http_request = request;
+        if (!http_request_supported) {
+            return std::nullopt;
+        }
+        KSMHttpResponse response;
+        response.status = 200;
+        response.headers = {{"content-type", "application/json"}};
+        response.body = R"({"ok":true})";
+        return response;
+    }
+
+    void PushDeepLink(const std::string& url) override {
+        pending_deep_links.push_back(url);
+    }
+
+    std::optional<std::string> TakePendingDeepLink() override {
+        if (pending_deep_links.empty()) {
+            return std::nullopt;
+        }
+        const std::string url = pending_deep_links.front();
+        pending_deep_links.pop_front();
+        return url;
+    }
+
     bool OpenExternal(const std::string& url) override {
         return IsExternalUrlAllowed(url);
     }
 
     bool SetWindowSize(const KSMWindowSize& size) override {
         return size.width >= 320 && size.height >= 240;
+    }
+
+    bool StartWindowDrag(const std::string& window_id) override {
+        dragged_window_id = window_id;
+        return true;
+    }
+
+    bool StartWindowResize(
+        const std::string& window_id,
+        const std::string& direction
+    ) override {
+        resized_window_id = window_id;
+        resized_direction = direction;
+        return direction != "diagonal";
     }
 
     std::optional<KSMOperatingSystemInfo> GetOperatingSystemInfo() const override {
@@ -1092,6 +1141,121 @@ void TestCapabilityFoundation(
     ExpectError(
         Invoke(
             router,
+            "http.request",
+            Json{
+                {"url", "https://example.com/path"},
+                {"method", "POST"},
+                {"headers", Json::array({
+                    Json{
+                        {"name", "Content-Type"},
+                        {"value", "application/json"}
+                    },
+                    Json{
+                        {"name", "Accept"},
+                        {"value", "application/json"}
+                    }
+                })},
+                {"body", Json{
+                    {"kind", "json"},
+                    {"value", Json{{"contract", true}}}
+                }},
+                {"response", "json"}
+            }
+        ),
+        "NOT_SUPPORTED"
+    );
+    ExpectError(
+        Invoke(
+            router,
+            "http.request",
+            Json{
+                {"url", "https://example.com/path"},
+                {"body", Json{
+                    {"kind", "file"},
+                    {"file", "app://data/contract.txt"}
+                }}
+            }
+        ),
+        "NOT_SUPPORTED"
+    );
+    ExpectError(
+        Invoke(
+            router,
+            "http.request",
+            Json{
+                {"url", "https://example.com/path"},
+                {"headers", Json::array({
+                    Json{{"value", "missing-name"}}
+                })}
+            }
+        ),
+        "INVALID_ARGS"
+    );
+    services->http_request_supported = true;
+    const auto rich_http = Invoke(
+        router,
+        "http.request",
+        Json{
+            {"url", "https://example.com/path"},
+            {"method", "POST"},
+            {"headers", Json::array({
+                Json{
+                    {"name", "Content-Type"},
+                    {"value", "application/json"}
+                },
+                Json{
+                    {"name", "Accept"},
+                    {"value", "application/json"}
+                }
+            })},
+            {"body", Json{
+                {"kind", "json"},
+                {"value", Json{{"contract", true}}}
+            }},
+            {"response", "json"}
+        }
+    );
+    ExpectOk(rich_http);
+    const auto& http_payload = rich_http.at("data");
+    if (
+        http_payload.at("status") != 200 ||
+        !http_payload.at("headers").is_array() ||
+        http_payload.at("headers").size() != 1 ||
+        http_payload.at("headers").at(0).at("name") != "content-type" ||
+        http_payload.at("body").at("kind") != "json" ||
+        http_payload.at("body").at("value").at("ok") != true
+    ) {
+        throw std::runtime_error(
+            "http.request did not return the structured response."
+        );
+    }
+    if (
+        services->captured_http_request.headers.size() != 2 ||
+        services->captured_http_request.headers.at(1).name != "Accept" ||
+        services->captured_http_request.body != R"({"contract":true})"
+    ) {
+        throw std::runtime_error(
+            "http.request did not forward structured headers and body."
+        );
+    }
+    const auto empty_http = Invoke(
+        router,
+        "http.request",
+        Json{
+            {"url", "https://example.com/path"},
+            {"response", "empty"}
+        }
+    );
+    ExpectOk(empty_http);
+    if (empty_http.at("data").at("body").at("kind") != "empty") {
+        throw std::runtime_error(
+            "http.request ignored the empty response mode."
+        );
+    }
+    services->http_request_supported = false;
+    ExpectError(
+        Invoke(
+            router,
             "fs.walk",
             Json{{"path", "app://data/../secret"}}
         ),
@@ -1153,12 +1317,31 @@ void TestCapabilityFoundation(
             "A subscribed capability event was not delivered."
         );
     }
+    const std::string deep_link =
+        "xbase://oauth/callback?code=contract&state=1";
+    services->PushDeepLink(deep_link);
     const auto pending = Invoke(
         router,
         "app.deepLink.getPending",
         Json::object()
     );
-    ExpectError(pending, "NOT_SUPPORTED");
+    ExpectOk(pending);
+    if (pending.at("data").at("url") != deep_link) {
+        throw std::runtime_error(
+            "app.deepLink.getPending returned the wrong URL."
+        );
+    }
+    const auto empty_pending = Invoke(
+        router,
+        "app.deepLink.getPending",
+        Json::object()
+    );
+    ExpectOk(empty_pending);
+    if (!empty_pending.at("data").at("url").is_null()) {
+        throw std::runtime_error(
+            "app.deepLink.getPending did not drain the pending URL."
+        );
+    }
 }
 
 void TestWebViewSecurity() {
@@ -1361,6 +1544,43 @@ void TestNewCommands(
             router,
             "window.setSize",
             Json{{"width", 800.5}, {"height", 600}}
+        ),
+        "INVALID_ARGS"
+    );
+    const auto dragging = Invoke(
+        router,
+        "window.startDragging",
+        Json::object()
+    );
+    ExpectOk(dragging);
+    if (
+        dragging.at("data").at("dragging") != true ||
+        !services->dragged_window_id.empty()
+    ) {
+        throw std::runtime_error(
+            "window.startDragging was not routed to the window service."
+        );
+    }
+    const auto resizing = Invoke(
+        router,
+        "window.startResizing",
+        Json{{"direction", "bottomRight"}}
+    );
+    ExpectOk(resizing);
+    if (
+        resizing.at("data").at("resizing") != true ||
+        !services->resized_window_id.empty() ||
+        services->resized_direction != "bottomRight"
+    ) {
+        throw std::runtime_error(
+            "window.startResizing was not routed to the window service."
+        );
+    }
+    ExpectError(
+        Invoke(
+            router,
+            "window.startResizing",
+            Json{{"direction", "diagonal"}}
         ),
         "INVALID_ARGS"
     );
@@ -2137,6 +2357,54 @@ void TestWindowsHostVersion() {
         throw std::runtime_error(
             "KSMWindowsHostServices did not retain the configured version."
         );
+    }
+}
+
+void TestGlobalShortcutParsing() {
+    const struct {
+        const char* shortcut;
+        UINT modifiers;
+        UINT key;
+    } valid[] = {
+        {"Ctrl+Alt+Space", MOD_CONTROL | MOD_ALT, VK_SPACE},
+        {"Ctrl+Alt+Left", MOD_CONTROL | MOD_ALT, VK_LEFT},
+        {"Ctrl+Alt+Right", MOD_CONTROL | MOD_ALT, VK_RIGHT},
+        {"Super+Shift+K", MOD_WIN | MOD_SHIFT, 'K'},
+        {"Ctrl+F12", MOD_CONTROL, VK_F12},
+        {"F24", 0, VK_F24},
+        {"Ctrl+Alt+PageUp", MOD_CONTROL | MOD_ALT, VK_PRIOR},
+        {"Ctrl+Alt+`", MOD_CONTROL | MOD_ALT, VK_OEM_3}
+    };
+    for (const auto& test : valid) {
+        const auto parsed =
+            KSMWindowsHostServices::ParseHotkeyForTest(test.shortcut);
+        if (
+            !parsed ||
+            parsed->first != test.modifiers ||
+            parsed->second != test.key
+        ) {
+            throw std::runtime_error(
+                std::string("Global shortcut parsing failed for ") +
+                test.shortcut + "."
+            );
+        }
+    }
+
+    const char* invalid[] = {
+        "",
+        "Space",
+        "Ctrl",
+        "Ctrl+",
+        "Ctrl+Alt+Unknown",
+        "Ctrl+F25"
+    };
+    for (const char* shortcut : invalid) {
+        if (KSMWindowsHostServices::ParseHotkeyForTest(shortcut)) {
+            throw std::runtime_error(
+                std::string("Global shortcut accepted invalid input: ") +
+                shortcut + "."
+            );
+        }
     }
 }
 
@@ -3283,6 +3551,7 @@ int main() {
         TestHostShutdownDropsResponses(file_system);
         TestKsmRoot(file_system);
         TestWindowsHostVersion();
+        TestGlobalShortcutParsing();
         TestFramelessWindowInteraction();
         TestNonResizableFramelessWindow();
         TestDuplicateDownloadRequest(file_system);

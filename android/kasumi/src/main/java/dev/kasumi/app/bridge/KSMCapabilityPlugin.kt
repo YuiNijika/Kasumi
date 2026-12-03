@@ -2,7 +2,10 @@ package dev.kasumi.app.bridge
 
 import dev.kasumi.app.generated.KSMGeneratedContract
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONStringer
+import org.json.JSONTokener
 import java.util.Locale
 
 internal object KSMCapabilityNames {
@@ -243,7 +246,8 @@ internal class KSMCapabilityPlugin : KSMPlugin {
     }
 
     private fun headers(args: JSONObject): List<KSMHttpHeader> {
-        val raw = args.optJSONObject("headers") ?: return emptyList()
+        val raw = args.opt("headers")
+        if (raw == null || raw == JSONObject.NULL) return emptyList()
         val blocked = setOf(
             "cookie",
             "host",
@@ -252,16 +256,51 @@ internal class KSMCapabilityPlugin : KSMPlugin {
             "user-agent",
             "referer"
         )
-        return raw.keys().asSequence().map { name ->
-            val value = raw.opt(name)
-            if (value !is String || name.lowercase(Locale.ROOT) in blocked) {
+        val values = mutableListOf<KSMHttpHeader>()
+        fun append(name: String, value: String) {
+            if (name.lowercase(Locale.ROOT) in blocked) {
                 throw KSMHostException(
                     "PERMISSION_DENIED",
                     "The header is controlled by the host."
                 )
             }
-            KSMHttpHeader(name, value)
-        }.toList()
+            values += KSMHttpHeader(name, value)
+        }
+        if (raw is JSONArray) {
+            for (index in 0 until raw.length()) {
+                val item = raw.opt(index) as? JSONObject
+                    ?: throw KSMHostException(
+                        "INVALID_ARGS",
+                        "headers must contain objects."
+                    )
+                val value = item.opt("value")
+                if (value !is String) {
+                    throw KSMHostException(
+                        "INVALID_ARGS",
+                        "header values must be strings."
+                    )
+                }
+                append(requiredString(item, "name"), value)
+            }
+            return values
+        }
+        if (raw !is JSONObject) {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "headers must be an array."
+            )
+        }
+        raw.keys().asSequence().forEach { name ->
+            val value = raw.opt(name)
+            if (value !is String) {
+                throw KSMHostException(
+                    "INVALID_ARGS",
+                    "header values must be strings."
+                )
+            }
+            append(name, value)
+        }
+        return values
     }
 
     private fun httpUrl(args: JSONObject, host: KSMHostServices): String {
@@ -290,7 +329,56 @@ internal class KSMCapabilityPlugin : KSMPlugin {
     }
 
     private fun httpBody(args: JSONObject): String {
-        val body = optionalString(args, "body")
+        val raw = args.opt("body")
+        if (raw == null || raw == JSONObject.NULL) return ""
+        val body = if (raw is String) {
+            raw
+        } else if (raw is JSONObject) {
+            when (val kind = raw.optString("kind")) {
+                "empty" -> ""
+                "text" -> {
+                    val text = raw.opt("text")
+                    if (text !is String) {
+                        throw KSMHostException(
+                            "INVALID_ARGS",
+                            "body.text must be a string."
+                        )
+                    }
+                    text
+                }
+                "json" -> {
+                    if (!raw.has("value")) {
+                        throw KSMHostException(
+                            "INVALID_ARGS",
+                            "body.value is required."
+                        )
+                    }
+                    try {
+                        JSONStringer()
+                            .value(raw.opt("value"))
+                            .toString()
+                    } catch (error: JSONException) {
+                        throw KSMHostException(
+                            "INVALID_ARGS",
+                            "body.value must be serializable JSON."
+                        )
+                    }
+                }
+                "file" -> throw KSMHostException(
+                    "NOT_SUPPORTED",
+                    "File request bodies are not supported."
+                )
+                else -> throw KSMHostException(
+                    "INVALID_ARGS",
+                    "body.kind is not supported."
+                )
+            }
+        } else {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "body must be an object."
+            )
+        }
         if (body.toByteArray(Charsets.UTF_8).size > 60 * 1024) {
             throw KSMHostException(
                 "RESOURCE_LIMIT",
@@ -298,6 +386,44 @@ internal class KSMCapabilityPlugin : KSMPlugin {
             )
         }
         return body
+    }
+
+    private fun parseJsonValue(text: String): Any? {
+        if (text.isBlank()) return null
+        return try {
+            JSONTokener(text).nextValue()
+        } catch (error: JSONException) {
+            null
+        }
+    }
+
+    private fun responseBody(
+        response: KSMHttpResponse,
+        mode: String
+    ): JSONObject {
+        if (mode == "empty") {
+            return JSONObject().put("kind", "empty")
+        }
+        if (mode == "json") {
+            val parsed = parseJsonValue(response.body)
+            if (parsed != null) {
+                return JSONObject()
+                    .put("kind", "json")
+                    .put("value", parsed)
+            }
+        }
+        if (response.file != null) {
+            return JSONObject()
+                .put("kind", "file")
+                .put("file", response.file)
+                .put("bytes", response.bytes)
+        }
+        if (response.body.isEmpty()) {
+            return JSONObject().put("kind", "empty")
+        }
+        return JSONObject()
+            .put("kind", "text")
+            .put("text", response.body)
     }
 
     private fun safePath(args: JSONObject, writable: Boolean): String {
@@ -393,6 +519,7 @@ internal class KSMCapabilityPlugin : KSMPlugin {
         val jarId = optional("jarId")
         val userAgent = optional("userAgent")
         val referer = optional("referer")
+        val responseMode = optionalString(args, "response")
         if (command == "http.request") {
             val response = host.httpRequest(
                 KSMHttpRequestSpec(
@@ -406,14 +533,18 @@ internal class KSMCapabilityPlugin : KSMPlugin {
                 ),
                 context.requestId
             ) ?: failClosed(command)
-            val headersJson = JSONObject()
-            response.headers.forEach { headersJson.put(it.name, it.value) }
+            val headersJson = JSONArray()
+            response.headers.forEach {
+                headersJson.put(
+                    JSONObject()
+                        .put("name", it.name)
+                        .put("value", it.value)
+                )
+            }
             return JSONObject()
                 .put("status", response.status)
                 .put("headers", headersJson)
-                .put("body", response.body)
-                .put("file", response.file ?: JSONObject.NULL)
-                .put("bytes", response.bytes)
+                .put("body", responseBody(response, responseMode))
         }
         if (command == "http.transfer.start") {
             val path = safePath(args, true)

@@ -212,7 +212,8 @@ export const KSM_WINDOWS_COMMANDS = [
   "event.emit",
   "tray.configure",
   "updater.install",
-  "app.openDevtools"
+  "app.openDevtools",
+  "app.deepLink.getPending"
 ] as const;
 export const KSM_ANDROID_COMMANDS = [
   "ping",
@@ -2484,10 +2485,67 @@ const KSM_ARG_SCHEMAS: Readonly<Record<string, KSMValueSchema>> = {
         ]
       },
       "headers": {
-        "type": "object"
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "additionalProperties": false
+        }
       },
       "body": {
-        "type": "string"
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "text",
+              "json",
+              "file"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "string",
+        "enum": [
+          "text",
+          "json",
+          "file",
+          "empty"
+        ]
       },
       "timeoutMs": {
         "type": "integer"
@@ -2513,10 +2571,58 @@ const KSM_ARG_SCHEMAS: Readonly<Record<string, KSMValueSchema>> = {
         ]
       },
       "headers": {
-        "type": "object"
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "additionalProperties": false
+        }
       },
       "body": {
-        "type": "string"
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "text",
+              "json",
+              "file"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
       },
       "path": {
         "type": "string"

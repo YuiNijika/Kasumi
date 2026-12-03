@@ -219,7 +219,8 @@ object KSMGeneratedContract {
         "event.emit",
         "tray.configure",
         "updater.install",
-        "app.openDevtools"
+        "app.openDevtools",
+        "app.deepLink.getPending"
     )
 
     val androidCommands: List<String> = listOf(
@@ -2344,10 +2345,67 @@ object KSMGeneratedContract {
         ]
       },
       "headers": {
-        "type": "object"
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "additionalProperties": false
+        }
       },
       "body": {
-        "type": "string"
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "text",
+              "json",
+              "file"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "string",
+        "enum": [
+          "text",
+          "json",
+          "file",
+          "empty"
+        ]
       },
       "timeoutMs": {
         "type": "integer"
@@ -2373,10 +2431,58 @@ object KSMGeneratedContract {
         ]
       },
       "headers": {
-        "type": "object"
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "additionalProperties": false
+        }
       },
       "body": {
-        "type": "string"
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "text",
+              "json",
+              "file"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
       },
       "path": {
         "type": "string"

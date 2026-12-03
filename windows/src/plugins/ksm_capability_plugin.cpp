@@ -64,6 +64,7 @@ const std::vector<std::string>& CommandNames() {
         "tray.configure",
         "updater.install",
         "app.openDevtools",
+        "app.exit",
         "app.deepLink.getPending"
     };
     return commands;
@@ -185,12 +186,6 @@ std::vector<KSMHttpHeader> Headers(const Json& args) {
         return headers;
     }
     const auto& raw = args.at("headers");
-    if (!raw.is_object()) {
-        throw KSMHostException(
-            "INVALID_ARGS",
-            "headers must be an object."
-        );
-    }
     static const std::set<std::string> blocked = {
         "cookie",
         "host",
@@ -199,6 +194,57 @@ std::vector<KSMHttpHeader> Headers(const Json& args) {
         "user-agent",
         "referer"
     };
+    const auto append = [&headers](
+        const std::string& name,
+        const std::string& value
+    ) {
+        std::string normalized = name;
+        std::transform(
+            normalized.begin(),
+            normalized.end(),
+            normalized.begin(),
+            [](unsigned char value) {
+                return static_cast<char>(std::tolower(value));
+            }
+        );
+        if (blocked.contains(normalized)) {
+            throw KSMHostException(
+                "PERMISSION_DENIED",
+                "The header is controlled by the host."
+            );
+        }
+        headers.push_back(KSMHttpHeader{name, value});
+    };
+    if (raw.is_array()) {
+        for (const auto& item : raw) {
+            if (!item.is_object()) {
+                throw KSMHostException(
+                    "INVALID_ARGS",
+                    "headers must contain objects."
+                );
+            }
+            if (
+                !item.contains("value") ||
+                !item.at("value").is_string()
+            ) {
+                throw KSMHostException(
+                    "INVALID_ARGS",
+                    "header values must be strings."
+                );
+            }
+            append(
+                RequiredString(item, "name"),
+                item.at("value").get<std::string>()
+            );
+        }
+        return headers;
+    }
+    if (!raw.is_object()) {
+        throw KSMHostException(
+            "INVALID_ARGS",
+            "headers must be an array."
+        );
+    }
     for (auto iterator = raw.begin(); iterator != raw.end(); ++iterator) {
         if (!iterator.value().is_string()) {
             throw KSMHostException(
@@ -206,25 +252,7 @@ std::vector<KSMHttpHeader> Headers(const Json& args) {
                 "header values must be strings."
             );
         }
-        std::string name = iterator.key();
-        std::transform(
-            name.begin(),
-            name.end(),
-            name.begin(),
-            [](unsigned char value) {
-                return static_cast<char>(std::tolower(value));
-            }
-        );
-        if (blocked.contains(name)) {
-            throw KSMHostException(
-                "PERMISSION_DENIED",
-                "The header is controlled by the host."
-            );
-        }
-        headers.push_back(KSMHttpHeader{
-            iterator.key(),
-            iterator.value().get<std::string>()
-        });
+        append(iterator.key(), iterator.value().get<std::string>());
     }
     return headers;
 }
@@ -242,7 +270,58 @@ std::string HttpMethod(const Json& args) {
 }
 
 std::string HttpBody(const Json& args) {
-    const std::string body = OptionalString(args, "body");
+    if (!args.contains("body") || args.at("body").is_null()) {
+        return {};
+    }
+    const auto& raw = args.at("body");
+    if (raw.is_string()) {
+        const std::string body = raw.get<std::string>();
+        if (body.size() > kMaxInlineBytes) {
+            throw KSMHostException(
+                "RESOURCE_LIMIT",
+                "The request body exceeds the inline message limit."
+            );
+        }
+        return body;
+    }
+    if (!raw.is_object()) {
+        throw KSMHostException(
+            "INVALID_ARGS",
+            "body must be an object."
+        );
+    }
+    const std::string kind = RequiredString(raw, "kind");
+    if (kind == "empty") {
+        return {};
+    }
+    std::string body;
+    if (kind == "text") {
+        if (!raw.contains("text") || !raw.at("text").is_string()) {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "body.text must be a string."
+            );
+        }
+        body = raw.at("text").get<std::string>();
+    } else if (kind == "json") {
+        if (!raw.contains("value")) {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "body.value is required."
+            );
+        }
+        body = raw.at("value").dump();
+    } else if (kind == "file") {
+        throw KSMHostException(
+            "NOT_SUPPORTED",
+            "File request bodies are not supported."
+        );
+    } else {
+        throw KSMHostException(
+            "INVALID_ARGS",
+            "body.kind is not supported."
+        );
+    }
     if (body.size() > kMaxInlineBytes) {
         throw KSMHostException(
             "RESOURCE_LIMIT",
@@ -387,17 +466,62 @@ std::vector<KSMCookie> Cookies(const Json& args) {
     return cookies;
 }
 
-Json ResponseJson(const KSMHttpResponse& response) {
-    Json headers = Json::object();
+Json ResponseJson(
+    const KSMHttpResponse& response,
+    const std::string& mode
+) {
+    Json headers = Json::array();
     for (const auto& header : response.headers) {
-        headers[header.name] = header.value;
+        headers.push_back(Json{
+            {"name", header.name},
+            {"value", header.value}
+        });
+    }
+    if (mode != "text" && mode != "json" && mode != "file" &&
+        mode != "empty") {
+        throw KSMHostException(
+            "INVALID_ARGS",
+            "response must be text, json, file or empty."
+        );
+    }
+    Json body;
+    if (mode == "empty") {
+        body = Json{{"kind", "empty"}};
+    } else if (mode == "json") {
+        Json parsed = Json::parse(response.body, nullptr, false);
+        if (!parsed.is_discarded()) {
+            body = Json{
+                {"kind", "json"},
+                {"value", std::move(parsed)}
+            };
+        }
+    } else if (response.file) {
+        body = Json{
+            {"kind", "file"},
+            {"file", *response.file},
+            {"bytes", response.bytes}
+        };
+    }
+    if (body.is_null()) {
+        if (response.file) {
+            body = Json{
+                {"kind", "file"},
+                {"file", *response.file},
+                {"bytes", response.bytes}
+            };
+        } else {
+            body = response.body.empty()
+                ? Json{{"kind", "empty"}}
+                : Json{
+                    {"kind", "text"},
+                    {"text", response.body}
+                };
+        }
     }
     return Json{
         {"status", response.status},
         {"headers", headers},
-        {"body", response.body},
-        {"file", response.file ? Json(*response.file) : Json(nullptr)},
-        {"bytes", response.bytes}
+        {"body", body}
     };
 }
 
@@ -538,7 +662,10 @@ Json HttpCommand(
         if (!response) {
             return FailClosed(command);
         }
-        return ResponseJson(*response);
+        return ResponseJson(
+            *response,
+            args.value("response", "text")
+        );
     }
     if (command == "http.transfer.start") {
         auto request = TransferSpec(args);
@@ -1094,6 +1221,13 @@ Json SystemCommand(
             )
         );
         return Json{{"opened", true}};
+    }
+    if (command == "app.exit") {
+        RequireResult(
+            command,
+            context.host_services->ExitApp()
+        );
+        return Json{{"exited", true}};
     }
     const auto pending = context.host_services->TakePendingDeepLink();
     return Json{{
