@@ -76,9 +76,14 @@ export class KSMWebMessageTransport implements KSMTransport {
     const handleWebViewMessage = (event: MessageEvent<string>): void => {
       handlePayload(event.data);
     };
+    const windowTarget = typeof window === 'undefined' ? undefined : window;
+    const documentOrigin = windowTarget?.location?.origin;
     const handleWindowMessage = (event: MessageEvent<unknown>): void => {
-      const windowTarget = typeof window === 'undefined' ? undefined : window;
       if (windowTarget && event.source !== windowTarget) {
+        return;
+      }
+      // 只有当前文档来源的消息可信，避免被同窗口注入的脚本伪造宿主响应
+      if (documentOrigin !== undefined && event.origin !== documentOrigin) {
         return;
       }
       handlePayload(event.data);
@@ -86,20 +91,22 @@ export class KSMWebMessageTransport implements KSMTransport {
     const addWebViewListener = this.webview.addEventListener;
     const hasWebViewMessages = typeof addWebViewListener === 'function';
     const hasOnMessage = 'onmessage' in this.webview;
-    const windowTarget = typeof window === 'undefined' ? undefined : window;
+    // 宿主通道存在时不再监听 window，避免两份通道同时投递同一响应
     if (hasWebViewMessages) {
       this.webview.addEventListener?.('message', handleWebViewMessage);
     } else if (hasOnMessage) {
       this.webview.onmessage = handleWebViewMessage;
+    } else {
+      windowTarget?.addEventListener('message', handleWindowMessage);
     }
-    windowTarget?.addEventListener('message', handleWindowMessage);
     return (): void => {
       if (hasWebViewMessages) {
         this.webview.removeEventListener?.('message', handleWebViewMessage);
       } else if (hasOnMessage) {
         this.webview.onmessage = null;
+      } else {
+        windowTarget?.removeEventListener('message', handleWindowMessage);
       }
-      windowTarget?.removeEventListener('message', handleWindowMessage);
     };
   }
 }
