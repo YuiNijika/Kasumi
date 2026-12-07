@@ -10,20 +10,11 @@ import {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { normalizeTemplateName } from './templates.mjs';
+
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
 const templateDirectory = path.join(sourceDirectory, '..', 'templates');
 const MANIFEST_NAME = '_template.json';
-const TEMPLATE_NAMES = new Set([
-  'basic',
-  'react',
-  'vue',
-  'nextjs',
-  'nuxtjs'
-]);
-const TEMPLATE_ALIASES = new Map([
-  ['next', 'nextjs'],
-  ['nuxt', 'nuxtjs']
-]);
 const BINARY_EXTENSIONS = new Set([
   '.ico',
   '.jar',
@@ -33,13 +24,7 @@ const BINARY_EXTENSIONS = new Set([
   '.woff2'
 ]);
 
-export function normalizeTemplateName(name) {
-  if (!/^[a-z0-9-]+$/.test(name)) {
-    return undefined;
-  }
-  const canonical = TEMPLATE_ALIASES.get(name) ?? name;
-  return TEMPLATE_NAMES.has(canonical) ? canonical : undefined;
-}
+export { normalizeTemplateName };
 
 export function resolveTemplate(name) {
   const normalized = normalizeTemplateName(name);

@@ -1,0 +1,13 @@
+export type IconName =
+  | 'overview'
+  | 'capabilities'
+  | 'appearance'
+  | 'about'
+  | 'sun'
+  | 'moon'
+  | 'monitor'
+  | 'panel'
+  | 'refresh'
+  | 'search'
+  | 'palette'
+  | 'spark'

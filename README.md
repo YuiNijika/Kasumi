@@ -29,8 +29,8 @@ pnpm create kasumi my-app --template nextjs
 ```
 
 交互式运行会先询问应用目录或名称，再显示 `basic`、`react`、`vue`、`nextjs`、
-`nuxtjs` 模板菜单。传入 `--template <name>` 可跳过选择；`--yes` 使用默认应用名和
-`basic` 模板。
+`nuxtjs`、`basic-workspace`、`react-workspace`、`vue-workspace` 模板菜单。传入
+`--template <name>` 可跳过选择；`--yes` 使用默认应用名和 `basic` 模板。
 
 初始化器会生成前后端分离的项目、下载对应的 Windows SDK 与 Android Maven 仓库，并安装
 `kasumi-bridge`、`kasumi-cli` 和前端依赖。
@@ -279,7 +279,7 @@ await KSM.log.write({
 | `pnpm validate:protocol` | 校验协议事实源 |
 | `pnpm codegen` | 生成三端契约 |
 | `pnpm test:packages` | 测试 CLI、初始化器、桥接和全部插件包 |
-| `pnpm test:tarballs` | 安装真实 npm tarball 并构建五套模板 |
+| `pnpm test:tarballs` | 安装真实 npm tarball 并构建全部模板 |
 | `pnpm pack:packages` | 生成 CLI、初始化器、桥接和全部插件 npm tarball |
 
 Windows 开发模式会监听 `kasumi.config.json`、`windows/` 和 `extensions/`。保存后端

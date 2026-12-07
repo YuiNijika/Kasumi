@@ -1,34 +1,10 @@
 import { createInterface } from 'node:readline/promises';
 
-import { normalizeTemplateName } from './template.mjs';
+import { TEMPLATE_SPECS, normalizeTemplateName } from './templates.mjs';
 
-export const TEMPLATE_CHOICES = Object.freeze([
-  {
-    name: 'basic',
-    label: 'Basic',
-    description: 'TypeScript + Vite'
-  },
-  {
-    name: 'react',
-    label: 'React',
-    description: 'React + TypeScript + Vite'
-  },
-  {
-    name: 'vue',
-    label: 'Vue',
-    description: 'Vue + TypeScript + Vite'
-  },
-  {
-    name: 'nextjs',
-    label: 'Next.js',
-    description: 'App Router + static export'
-  },
-  {
-    name: 'nuxtjs',
-    label: 'Nuxt',
-    description: 'Nuxt + static generation'
-  }
-]);
+export const TEMPLATE_CHOICES = Object.freeze(
+  TEMPLATE_SPECS.map((spec) => ({ ...spec }))
+);
 
 export function resolveTemplateChoice(value) {
   const answer = value.trim().toLowerCase();

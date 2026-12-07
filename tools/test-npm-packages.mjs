@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { run } from '../packages/kasumi-cli/src/process.mjs';
+import { TEMPLATE_SPECS } from '../packages/create-kasumi/src/templates.mjs';
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -39,7 +40,7 @@ const packages = [
   'kasumi-cli',
   'create-kasumi'
 ];
-const templates = ['basic', 'react', 'vue', 'nextjs', 'nuxtjs'];
+const templates = TEMPLATE_SPECS.map((spec) => spec.name);
 const packageManager = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 
 const temporaryRoot = await mkdtemp(

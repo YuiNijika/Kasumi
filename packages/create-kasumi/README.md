@@ -9,10 +9,25 @@ pnpm create kasumi my-app
 pnpm create kasumi my-app --all
 pnpm create kasumi my-app --template react
 pnpm create kasumi my-app --template nextjs
+pnpm create kasumi my-app --template react-workspace
 ```
 
 交互式创建会先询问应用目录或名称，再显示模板菜单。输入序号或模板名均可，直接回车
 使用 `basic`。传入 `--template <name>` 会跳过模板菜单。
+
+| 模板 | 前端栈 | 初始界面 |
+| --- | --- | --- |
+| `basic` | TypeScript + Vite | 单页启动页 |
+| `react` | React + TypeScript | 单页启动页 |
+| `vue` | Vue + TypeScript | 单页启动页 |
+| `nextjs` | Next.js App Router | 单页启动页 |
+| `nuxtjs` | Nuxt | 单页启动页 |
+| `basic-workspace` | TypeScript + Vite | 标题栏 + 侧栏 + 主面板 |
+| `react-workspace` | React + TypeScript | 标题栏 + 侧栏 + 主面板 |
+| `vue-workspace` | Vue + TypeScript | 标题栏 + 侧栏 + 主面板 |
+
+`*-workspace` 模板自带玻璃、工作台、纸面三套样式，六种强调色可随时切换；侧栏支持标准
+与紧凑两种密度，主题跟随系统并可在浅色、深色之间切换。
 
 初始化器会生成前后端分离的项目结构，安装 `kasumi-cli`、`kasumi-bridge` 和所选前端
 框架依赖，并从对应 GitHub Release 拉取 Windows SDK 与 Android Maven 仓库。框架的
@@ -68,7 +83,7 @@ Nuxt 模板把 `glob` 与 `minimatch` override 写入 `pnpm-workspace.yaml`，�
 --windows                 只启用 Windows
 --android                 只启用 Android
 --all                     同时启用 Windows 与 Android（默认）
---template <name>         basic、react、vue、nextjs、nuxtjs；省略时交互选择
+--template <name>         basic、react、vue、nextjs、nuxtjs 及其 workspace 变体；省略时交互选择
 --package-manager <name>  pnpm、npm 或 yarn
 --no-install              不执行依赖安装
 --no-sdk                  不下载平台 SDK

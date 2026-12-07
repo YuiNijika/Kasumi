@@ -15,6 +15,7 @@ import { useSystemCertificates } from './network.mjs';
 import { promptTemplate } from './prompts.mjs';
 import { installSdk } from './sdk.mjs';
 import { renderTemplate } from './template.mjs';
+import { TEMPLATE_SPECS } from './templates.mjs';
 
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
 const packageJsonPath = path.join(sourceDirectory, '..', 'package.json');
@@ -172,7 +173,7 @@ function printHelp() {
   console.log(`Usage: pnpm create kasumi [directory] [options]
 
 Options:
-  --template <name>          basic, react, vue, nextjs, nuxtjs; skips the prompt
+  --template <name>          ${TEMPLATE_SPECS.map((spec) => spec.name).join(', ')}; skips the prompt
   --windows                  Enable Windows
   --android                  Enable Android
   --all                      Enable both platforms, default

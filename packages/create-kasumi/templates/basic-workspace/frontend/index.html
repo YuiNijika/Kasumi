@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#ececf1">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://localhost:5173 ws://127.0.0.1:5173; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    >
+    <title>__APP_TITLE__</title>
+  </head>
+  <body>
+    <a class="app-skip" href="#main-content">跳到主要内容</a>
+
+    <div class="app-root">
+      <header class="app-titlebar">
+        <div class="app-brand">
+          <span class="app-brand-mark">
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m12 3.2 2.3 6.3 6.5.6-5 4.3 1.6 6.4L12 17.4l-5.4 3.4 1.6-6.4-5-4.3 6.5-.6Z" />
+            </svg>
+          </span>
+          <span class="app-brand-copy">
+            <span class="app-brand-name" translate="no">__APP_TITLE__</span>
+            <span class="app-brand-sub" id="brand-platform">检测中</span>
+          </span>
+        </div>
+
+        <span class="app-kicker" aria-hidden="true" id="titlebar-kicker">概览</span>
+
+        <div class="app-titlebar-actions">
+          <button
+            type="button"
+            class="app-icon-button"
+            id="refresh"
+            title="刷新宿主状态"
+            aria-label="刷新宿主状态"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M20 11.2A8.1 8.1 0 0 0 6.6 6.4L4 8.9" />
+              <path d="M4 4.4v4.6h4.6" />
+              <path d="M4 12.8a8.1 8.1 0 0 0 13.4 4.8l2.6-2.5" />
+              <path d="M20 19.6v-4.6h-4.6" />
+            </svg>
+          </button>
+          <div class="app-palette" id="palette" data-open="false">
+            <button
+              type="button"
+              class="app-icon-button"
+              id="palette-toggle"
+              title="强调色"
+              aria-label="强调色"
+              aria-haspopup="true"
+              aria-expanded="false"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="15"
+                height="15"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3.2a8.8 8.8 0 0 0 0 17.6c1.1 0 1.9-.8 1.9-1.8 0-.7-.4-1.1-.4-1.8 0-.8.6-1.4 1.4-1.4h1.6a4.6 4.6 0 0 0 4.6-4.6c0-4.4-4.1-8-9.1-8Z" />
+                <circle cx="8.3" cy="9.1" r="1.1" fill="currentColor" stroke="none" />
+                <circle cx="12" cy="7" r="1.1" fill="currentColor" stroke="none" />
+                <circle cx="15.7" cy="9.1" r="1.1" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+            <div class="app-palette-panel" role="group" aria-label="强调色">
+              <span class="app-palette-title">强调色</span>
+              <div class="app-palette-grid">
+                <button type="button" class="app-swatch" data-accent-option="auto" title="跟随样式" aria-label="跟随样式" aria-pressed="true"></button>
+                <button type="button" class="app-swatch" data-accent-option="orange" title="珊瑚橙" aria-label="珊瑚橙" aria-pressed="false"></button>
+                <button type="button" class="app-swatch" data-accent-option="blue" title="靛蓝" aria-label="靛蓝" aria-pressed="false"></button>
+                <button type="button" class="app-swatch" data-accent-option="violet" title="紫罗兰" aria-label="紫罗兰" aria-pressed="false"></button>
+                <button type="button" class="app-swatch" data-accent-option="emerald" title="翡翠绿" aria-label="翡翠绿" aria-pressed="false"></button>
+                <button type="button" class="app-swatch" data-accent-option="rose" title="玫瑰红" aria-label="玫瑰红" aria-pressed="false"></button>
+                <button type="button" class="app-swatch" data-accent-option="amber" title="琥珀" aria-label="琥珀" aria-pressed="false"></button>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="app-icon-button"
+            id="density"
+            data-role="density"
+            title="收起侧栏"
+            aria-label="收起侧栏"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="2.4" />
+              <path d="M9.4 4v16" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="app-icon-button"
+            id="theme"
+            title="主题：跟随系统"
+            aria-label="主题：跟随系统"
+          >
+            <svg
+              data-theme-icon="system"
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="2.8" y="4.2" width="18.4" height="12.2" rx="2" />
+              <path d="M8.8 20h6.4M12 16.4V20" />
+            </svg>
+            <svg
+              data-theme-icon="light"
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              hidden
+            >
+              <circle cx="12" cy="12" r="4.1" />
+              <path d="M12 2.9v2.2M12 18.9v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.9 12h2.2M18.9 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6" />
+            </svg>
+            <svg
+              data-theme-icon="dark"
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              hidden
+            >
+              <path d="M20.4 14.3A8.6 8.6 0 0 1 9.7 3.6a8.6 8.6 0 1 0 10.7 10.7Z" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="app-body">
+        <aside class="app-rail">
+          <div class="app-rail-head">导航</div>
+          <nav class="app-rail-nav" aria-label="主导航">
+            <button type="button" class="app-rail-item" data-nav="overview">
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="7.5" height="7.5" rx="1.6" />
+                <rect x="13.5" y="3" width="7.5" height="4.5" rx="1.6" />
+                <rect x="13.5" y="10.5" width="7.5" height="10.5" rx="1.6" />
+                <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6" />
+              </svg>
+              <span class="app-rail-label">概览</span>
+            </button>
+            <button type="button" class="app-rail-item" data-nav="capabilities">
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m12 3 8.5 4.4L12 11.8 3.5 7.4 12 3Z" />
+                <path d="m3.5 12 8.5 4.4 8.5-4.4" />
+                <path d="m3.5 16.6 8.5 4.4 8.5-4.4" />
+              </svg>
+              <span class="app-rail-label">能力</span>
+              <span class="app-rail-count" id="rail-command-count"></span>
+            </button>
+            <button type="button" class="app-rail-item" data-nav="appearance">
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+                <circle cx="15" cy="7" r="2.1" />
+                <circle cx="9" cy="17" r="2.1" />
+              </svg>
+              <span class="app-rail-label">外观</span>
+            </button>
+            <button type="button" class="app-rail-item" data-nav="about">
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="8.6" />
+                <path d="M12 11.2v5.1" />
+                <path d="M12 7.9h.01" />
+              </svg>
+              <span class="app-rail-label">关于</span>
+            </button>
+          </nav>
+
+          <div class="app-rail-foot">
+            <div class="app-status" id="status-row">
+              <span class="app-dot" id="status-dot" data-tone="warn"></span>
+              <span class="app-status-text" id="status-text">连接中</span>
+            </div>
+            <div class="app-status">
+              <span class="app-status-text" id="rail-version">—</span>
+            </div>
+          </div>
+        </aside>
+
+        <section class="app-stage">
+          <div class="app-stage-head">
+            <div class="app-stage-heading">
+              <h1 class="app-stage-title" id="page-title">概览</h1>
+              <p class="app-stage-sub" id="page-sub">宿主连接、能力摘要与常用入口。</p>
+            </div>
+          </div>
+
+          <main id="main-content" class="app-stage-scroll" tabindex="-1">
+            <div class="app-stage-inner">
+              <section data-page="overview">
+                <div class="ui-metrics">
+                  <article class="ui-metric">
+                    <span class="ui-metric-label">Platform</span>
+                    <strong class="ui-metric-value" id="metric-platform">—</strong>
+                    <span class="ui-metric-hint" id="metric-language">等待宿主响应</span>
+                  </article>
+                  <article class="ui-metric">
+                    <span class="ui-metric-label">Version</span>
+                    <strong class="ui-metric-value" id="metric-version">—</strong>
+                    <span class="ui-metric-hint" id="metric-name">应用信息</span>
+                  </article>
+                  <article class="ui-metric">
+                    <span class="ui-metric-label">Commands</span>
+                    <strong class="ui-metric-value" id="metric-commands">0</strong>
+                    <span class="ui-metric-hint">宿主开放的命令</span>
+                  </article>
+                  <article class="ui-metric">
+                    <span class="ui-metric-label">Permissions</span>
+                    <strong class="ui-metric-value" id="metric-permissions">0</strong>
+                    <span class="ui-metric-hint">已授予的权限</span>
+                  </article>
+                </div>
+
+                <section class="ui-card" aria-label="桥接状态">
+                  <div class="ui-card-head">
+                    <h2 class="ui-card-title">桥接状态</h2>
+                    <span class="ui-badge" id="status-badge" data-tone="warn">
+                      连接中
+                    </span>
+                  </div>
+                  <p class="ui-text" id="status-message">正在连接宿主…</p>
+                  <div class="app-stage-actions ui-actions">
+                    <button type="button" class="ui-button" id="recheck">
+                      重新检查
+                    </button>
+                    <button type="button" class="ui-button" data-nav="capabilities">
+                      查看能力
+                    </button>
+                  </div>
+                </section>
+
+                <section class="ui-card" aria-label="继续开发">
+                  <div class="ui-card-head">
+                    <h2 class="ui-card-title">继续开发</h2>
+                    <span class="ui-card-note">Entry</span>
+                  </div>
+                  <ul class="ui-list">
+                    <li class="ui-list-item">
+                      <code>frontend/src</code>
+                      <span class="ui-faint">页面与组件</span>
+                    </li>
+                    <li class="ui-list-item">
+                      <code>kasumi.config.json</code>
+                      <span class="ui-faint">命令、权限与窗口</span>
+                    </li>
+                    <li class="ui-list-item">
+                      <code>pnpm ksm dev</code>
+                      <span class="ui-faint">启动开发宿主</span>
+                    </li>
+                  </ul>
+                </section>
+              </section>
+
+              <section data-page="capabilities" hidden>
+                <section class="ui-card" aria-label="命令">
+                  <div class="ui-card-head">
+                    <h2 class="ui-card-title">命令</h2>
+                    <span class="ui-card-note" id="command-total">0 / 0</span>
+                  </div>
+                  <input
+                    class="ui-input"
+                    id="command-filter"
+                    type="search"
+                    placeholder="筛选命令名"
+                    aria-label="筛选命令名"
+                  >
+                  <div id="command-groups"></div>
+                </section>
+
+                <section class="ui-card" aria-label="权限">
+                  <div class="ui-card-head">
+                    <h2 class="ui-card-title">权限</h2>
+                    <span class="ui-card-note" id="permission-count">0</span>
+                  </div>
+                  <ul class="ui-chips" id="permission-list"></ul>
+                </section>
+
+                <section class="ui-card" aria-label="插件">
+                  <div class="ui-card-head">
+                    <h2 class="ui-card-title">插件</h2>
+                    <span class="ui-card-note" id="plugin-count">0</span>
+                  </div>
+                  <ul class="ui-list" id="plugin-list"></ul>
+                </section>
+              </section>
+
+              <section data-page="appearance" hidden>
+                <section class="ui-card" aria-label="视觉样式">
+                  <div class="ui-card-head">
+                    <h2 class="ui-card-title">视觉样式</h2>
+                    <span class="ui-card-note" id="style-note">玻璃</span>
+                  </div>
+                  <div class="ui-style-grid">
+                    <button
+                      type="button"
+                      class="ui-style-option"
+                      data-style="glass"
+                      aria-pressed="true"
+                    >
+                      <span class="ui-swatch" aria-hidden="true">
+                        <span class="ui-swatch-rail"></span>
+                        <span class="ui-swatch-stage"></span>
+                      </span>
+                      <span class="ui-style-meta">
+                        <span class="ui-style-name">玻璃</span>
+                        <span class="ui-style-desc">半透明面板，浅色与深色都有柔和层次。</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="ui-style-option"
+                      data-style="studio"
+                      aria-pressed="false"
+                    >
+                      <span class="ui-swatch" aria-hidden="true">
+                        <span class="ui-swatch-rail"></span>
+                        <span class="ui-swatch-stage"></span>
+                      </span>
+                      <span class="ui-style-meta">
+                        <span class="ui-style-name">工作台</span>
+                        <span class="ui-style-desc">中性冷灰，直角分区，信息密度最高。</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="ui-style-option"
+                      data-style="paper"
+                      aria-pressed="false"
+                    >
+                      <span class="ui-swatch" aria-hidden="true">
+                        <span class="ui-swatch-rail"></span>
+                        <span class="ui-swatch-stage"></span>
+                      </span>
+                      <span class="ui-style-meta">
+                        <span class="ui-style-name">纸面</span>
+                        <span class="ui-style-desc">暖纸底色与细墨线，衬线标题。</span>
+                      </span>
+                    </button>
+                  </div>
+                </section>
+
+                <section class="ui-card" aria-label="强调色">
+                  <div class="ui-card-head">
+                    <h2 class="ui-card-title">强调色</h2>
+                    <span class="ui-card-note" id="accent-note">跟随样式</span>
+                  </div>
+                  <div class="app-palette-grid">
+                    <button type="button" class="app-swatch" data-accent-option="auto" title="跟随样式" aria-label="跟随样式" aria-pressed="true"></button>
+                    <button type="button" class="app-swatch" data-accent-option="orange" title="珊瑚橙" aria-label="珊瑚橙" aria-pressed="false"></button>
+                    <button type="button" class="app-swatch" data-accent-option="blue" title="靛蓝" aria-label="靛蓝" aria-pressed="false"></button>
+                    <button type="button" class="app-swatch" data-accent-option="violet" title="紫罗兰" aria-label="紫罗兰" aria-pressed="false"></button>
+                    <button type="button" class="app-swatch" data-accent-option="emerald" title="翡翠绿" aria-label="翡翠绿" aria-pressed="false"></button>
+                    <button type="button" class="app-swatch" data-accent-option="rose" title="玫瑰红" aria-label="玫瑰红" aria-pressed="false"></button>
+                    <button type="button" class="app-swatch" data-accent-option="amber" title="琥珀" aria-label="琥珀" aria-pressed="false"></button>
+                  </div>
+                </section>
+
+                <section class="ui-card" aria-label="布局与主题">
+                  <div class="ui-row">
+                    <span class="ui-row-label">
+                      <b>侧栏密度</b>
+                      <span>标准显示名称与计数，紧凑只保留图标。</span>
+                    </span>
+                    <div class="ui-seg" role="group" aria-label="侧栏密度">
+                      <button type="button" data-density-option="classic" aria-pressed="true">
+                        标准
+                      </button>
+                      <button type="button" data-density-option="compact" aria-pressed="false">
+                        紧凑
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="ui-row">
+                    <span class="ui-row-label">
+                      <b>明暗主题</b>
+                      <span>跟随系统时，系统切换会立即同步。</span>
+                    </span>
+                    <div class="ui-seg" role="group" aria-label="明暗主题">
+                      <button type="button" data-theme-option="system" aria-pressed="true">
+                        跟随系统
+                      </button>
+                      <button type="button" data-theme-option="light" aria-pressed="false">
+                        浅色
+                      </button>
+                      <button type="button" data-theme-option="dark" aria-pressed="false">
+                        深色
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </section>
+
+              <section data-page="about" hidden>
+                <section class="ui-card" aria-label="应用信息">
+                  <div class="ui-card-head">
+                    <h2 class="ui-card-title">应用信息</h2>
+                    <span class="ui-card-note">Runtime</span>
+                  </div>
+                  <ul class="ui-list">
+                    <li class="ui-list-item">
+                      <span class="ui-key">应用</span>
+                      <span class="ui-value" id="about-name">—</span>
+                    </li>
+                    <li class="ui-list-item">
+                      <span class="ui-key">版本</span>
+                      <span class="ui-value" id="about-version">—</span>
+                    </li>
+                    <li class="ui-list-item">
+                      <span class="ui-key">平台</span>
+                      <span class="ui-value" id="about-platform">—</span>
+                    </li>
+                    <li class="ui-list-item">
+                      <span class="ui-key">语言</span>
+                      <span class="ui-value" id="about-language">—</span>
+                    </li>
+                    <li class="ui-list-item">
+                      <span class="ui-key">宿主</span>
+                      <span class="ui-value">Kasumi</span>
+                    </li>
+                    <li class="ui-list-item">
+                      <span class="ui-key">外观</span>
+                      <span class="ui-value" id="about-shell">玻璃 · 标准</span>
+                    </li>
+                  </ul>
+                </section>
+              </section>
+            </div>
+          </main>
+
+          <div class="app-statusbar">
+            <div class="app-statusbar-group">
+              <span id="statusbar-platform">检测中</span>
+              <span id="statusbar-commands">0 条命令</span>
+            </div>
+            <div class="app-statusbar-group">
+              <span id="statusbar-shell">玻璃 · 标准</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <nav class="app-tabbar" aria-label="主导航">
+        <button type="button" class="app-tabbar-item" data-nav="overview">
+          <svg
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="3" width="7.5" height="7.5" rx="1.6" />
+            <rect x="13.5" y="3" width="7.5" height="4.5" rx="1.6" />
+            <rect x="13.5" y="10.5" width="7.5" height="10.5" rx="1.6" />
+            <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6" />
+          </svg>
+          <span>概览</span>
+        </button>
+        <button type="button" class="app-tabbar-item" data-nav="capabilities">
+          <svg
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m12 3 8.5 4.4L12 11.8 3.5 7.4 12 3Z" />
+            <path d="m3.5 12 8.5 4.4 8.5-4.4" />
+            <path d="m3.5 16.6 8.5 4.4 8.5-4.4" />
+          </svg>
+          <span>能力</span>
+        </button>
+        <button type="button" class="app-tabbar-item" data-nav="appearance">
+          <svg
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+            <circle cx="15" cy="7" r="2.1" />
+            <circle cx="9" cy="17" r="2.1" />
+          </svg>
+          <span>外观</span>
+        </button>
+        <button type="button" class="app-tabbar-item" data-nav="about">
+          <svg
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="8.6" />
+            <path d="M12 11.2v5.1" />
+            <path d="M12 7.9h.01" />
+          </svg>
+          <span>关于</span>
+        </button>
+      </nav>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

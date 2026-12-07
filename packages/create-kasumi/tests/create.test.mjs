@@ -27,6 +27,7 @@ import {
   normalizeTemplateName,
   resolveTemplate
 } from '../src/template.mjs';
+import { templateNames } from '../src/templates.mjs';
 
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(testDirectory, '..', '..', '..');
@@ -81,8 +82,22 @@ test('resolves interactive template choices', () => {
   assert.equal(resolveTemplateChoice('2'), 'react');
   assert.equal(resolveTemplateChoice('react'), 'react');
   assert.equal(resolveTemplateChoice('next'), 'nextjs');
+  assert.equal(resolveTemplateChoice('react-workspace'), 'react-workspace');
+  assert.equal(resolveTemplateChoice('8'), 'vue-workspace');
   assert.equal(resolveTemplateChoice('9'), undefined);
   assert.equal(resolveTemplateChoice('unknown'), undefined);
+});
+
+test('template registry matches template directories', async () => {
+  const entries = await readdir(
+    path.join(testDirectory, '..', 'templates'),
+    { withFileTypes: true }
+  );
+  const directories = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  assert.deepEqual(templateNames().sort(), directories);
 });
 
 test('naming derives valid npm and Android names', () => {
@@ -181,6 +196,43 @@ test('initializes framework templates through the shared base layout', async () 
         await exists(path.join(destination, 'android', 'gradlew.bat')),
         true
       );
+      assert.equal(
+        await exists(path.join(destination, 'windows', 'vcpkg.json')),
+        true
+      );
+    } finally {
+      await rm(temporaryRoot, { recursive: true, force: true });
+    }
+  }
+});
+
+test('initializes workspace templates with the app shell layout', async () => {
+  const templates = [
+    ['basic-workspace', 'frontend/src/main.ts', 'frontend/src/style.css'],
+    ['react-workspace', 'frontend/src/App.tsx', 'frontend/src/index.css'],
+    ['vue-workspace', 'frontend/src/App.vue', 'frontend/src/style.css']
+  ];
+  for (const [template, entry, stylesheet] of templates) {
+    const temporaryRoot = await mkdtemp(
+      path.join(tmpdir(), 'create-kasumi-workspace-')
+    );
+    const destination = path.join(temporaryRoot, template);
+    try {
+      await run([
+        destination,
+        '--template',
+        template,
+        '--no-sdk',
+        '--no-install',
+        '--yes'
+      ]);
+      assert.equal(await exists(path.join(destination, entry)), true);
+      const shell = await readFile(
+        path.join(destination, stylesheet),
+        'utf8'
+      );
+      assert.match(shell, /data-style="studio"/);
+      assert.doesNotMatch(shell, /\.masthead/);
       assert.equal(
         await exists(path.join(destination, 'windows', 'vcpkg.json')),
         true

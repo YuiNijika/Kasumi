@@ -607,10 +607,23 @@ my-app/
 | `vue` | Vue + TypeScript | Vite |
 | `nextjs` | Next.js App Router | 静态导出 |
 | `nuxtjs` | Nuxt | 静态生成 |
+| `basic-workspace` | TypeScript + Vite | Vite |
+| `react-workspace` | React + TypeScript | Vite |
+| `vue-workspace` | Vue + TypeScript | Vite |
 
 `next` 与 `nuxt` 分别是 `nextjs`、`nuxtjs` 的别名。四个框架模板以基础模板为共享层，
 只覆盖 `frontend/` 和根 `package.json`。框架项目及 `package.json` 由官方脚手架初始化，
 Kasumi 依赖和命令通过包管理器写入，不在初始化器源码中维护手写框架依赖清单。
+
+`*-workspace` 模板在对应框架模板上再叠一层：`_template.json` 只声明 `extends`，覆盖
+`frontend/src` 中的页面与样式，加入标题栏、可收起的侧栏、主面板和移动端 tabbar。
+外观由 `html[data-style]` 切换 `glass`、`studio`、`paper` 三套样式，`html[data-density]`
+切换侧栏密度，`html[data-theme]` 切换浅色与深色，`html[data-accent]` 切换强调色
+（跟随样式、珊瑚橙、靛蓝、紫罗兰、翡翠绿、玫瑰红、琥珀）。三套模板共用同一份样式与
+组件结构，框架实现分别落在 `basic-workspace`、`react-workspace`、`vue-workspace`。
+
+新增模板时只需在 `packages/create-kasumi/src/templates.mjs` 的 `TEMPLATE_SPECS` 增加
+条目，并在 `templates/` 下建立同名目录；模板名校验、交互菜单与 CLI 帮助均从该清单读取。
 
 初始化器从 GitHub Release 下载两个 SDK 资产，并校验 Release manifest 中的 SHA-256：
 
