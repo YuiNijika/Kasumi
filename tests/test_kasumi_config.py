@@ -379,6 +379,31 @@ class KasumiConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "unknown fields: decorations"):
             load_config(path)
 
+    def test_rejects_android_window_and_tray(self) -> None:
+        for field, value in (("window", {"width": 900}), ("tray", {"icon": "a.ico"})):
+            with self.subTest(field=field):
+                path = self.write_config(
+                    {
+                        "windows": {
+                            "packageName": "kasumi-win32-example",
+                            "version": "1.2.3",
+                            "commands": ["ping", "capabilities.query"],
+                        },
+                        "android": {
+                            "packageName": "dev.kasumi.example",
+                            "version": "1.2.3",
+                            "commands": ["ping", "capabilities.query"],
+                            field: value,
+                        },
+                    }
+                )
+
+                with self.assertRaisesRegex(
+                    ConfigError,
+                    f"unknown fields: {field}",
+                ):
+                    load_config(path)
+
     def test_rejects_windows_webview(self) -> None:
         path = self.write_config(
             {

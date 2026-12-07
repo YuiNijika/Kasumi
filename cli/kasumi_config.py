@@ -150,8 +150,6 @@ def _platform_config(
         "permissions",
         "shell",
         "http",
-        "window",
-        "tray",
         "icons",
         "resources",
         "signing",
@@ -160,6 +158,8 @@ def _platform_config(
     if allow_decorations:
         allowed_fields.add("decorations")
         allowed_fields.add("errorPage")
+        allowed_fields.add("window")
+        allowed_fields.add("tray")
     if allow_webview:
         allowed_fields.add("webview")
     _reject_unknown_keys(
