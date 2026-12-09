@@ -1,6 +1,6 @@
 {
   "name": "create-kasumi",
-  "version": "26.11.15",
+  "version": "26.12.9",
   "description": "Create a Kasumi application",
   "type": "module",
   "bin": {

@@ -1,6 +1,6 @@
 {
   "name": "kasumi-plugin-media",
-  "version": "26.11.15",
+  "version": "26.12.9",
   "description": "Media metadata and FFmpeg discovery for Kasumi applications",
   "type": "module",
   "main": "./dist/index.js",

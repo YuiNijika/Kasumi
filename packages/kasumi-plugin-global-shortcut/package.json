@@ -1,6 +1,6 @@
 {
   "name": "kasumi-plugin-global-shortcut",
-  "version": "26.11.15",
+  "version": "26.12.9",
   "description": "Global keyboard shortcut registration for Kasumi applications",
   "type": "module",
   "main": "./dist/index.js",
