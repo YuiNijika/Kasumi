@@ -3098,9 +3098,23 @@ bool KSMWindowsHostServices::OpenDevtools(bool enabled) {
     if (!window_) {
         return false;
     }
+    std::function<bool(bool)> handler;
+    {
+        std::lock_guard lock(capability_mutex_);
+        devtools_open_ = enabled;
+        handler = devtools_handler_;
+    }
+    if (!handler) {
+        return false;
+    }
+    return handler(enabled);
+}
+
+void KSMWindowsHostServices::SetDevtoolsHandler(
+    std::function<bool(bool)> handler
+) {
     std::lock_guard lock(capability_mutex_);
-    devtools_open_ = enabled;
-    return false;
+    devtools_handler_ = std::move(handler);
 }
 
 bool KSMWindowsHostServices::DispatchSystemMessage(

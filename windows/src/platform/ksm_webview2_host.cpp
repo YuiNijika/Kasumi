@@ -1960,6 +1960,12 @@ struct KSMWebView2View::Impl
             return RunOnUiThreadSync(std::move(task));
         }
     );
+    services->SetDevtoolsHandler([this](bool enabled) {
+        if (!enabled || !webview) {
+            return false;
+        }
+        return SUCCEEDED(webview->OpenDevToolsWindow());
+    });
     desired_bounds = options.bounds;
     if (!options.start_url.empty()) {
       this->start_url = std::move(options.start_url);
@@ -2115,7 +2121,7 @@ struct KSMWebView2View::Impl
       settings->put_IsScriptEnabled(TRUE);
       settings->put_IsWebMessageEnabled(TRUE);
       settings->put_AreDefaultScriptDialogsEnabled(TRUE);
-      settings->put_AreDevToolsEnabled(dev_mode ? TRUE : FALSE);
+      settings->put_AreDevToolsEnabled(TRUE);
       settings->put_AreDefaultContextMenusEnabled(FALSE);
       settings->put_IsStatusBarEnabled(FALSE);
       if (!decorations) {
