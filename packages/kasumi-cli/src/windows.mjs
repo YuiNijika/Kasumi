@@ -406,6 +406,15 @@ export async function createWindowsInstaller(
       `${appName}-${version}${variant}-setup.exe`
     );
     const nsi = path.join(staging, `install-${Date.now()}.nsi`);
+    let languageCommand = '!insertmacro MUI_LANGUAGE "SimpChinese"';
+    if (style.font) {
+      const languageDirectory = await prepareNsisLanguage(
+        staging,
+        makensis,
+        style.font
+      );
+      languageCommand = `!insertmacro MUI_LANGUAGEEX "${languageDirectory}" "SimpChinese"`;
+    }
     await writeFile(
       nsi,
       '\ufeff' + createNsisInstallerScript({
@@ -416,7 +425,8 @@ export async function createWindowsInstaller(
         profile,
         style,
         styleAssets,
-        licenseFile
+        licenseFile,
+        languageCommand
       }),
       'utf8'
     );
@@ -467,6 +477,14 @@ export async function createWindowsInstaller(
     const outputBase = `${appName}-${version}${variant}-setup`;
     const output = path.join(outputDirectory, `${outputBase}.exe`);
     const script = path.join(staging, `install-${Date.now()}.iss`);
+    const chineseMessages = path.join(
+      path.dirname(iscc),
+      'Languages',
+      'ChineseSimplified.isl'
+    );
+    const languageMessagesFile = (await exists(chineseMessages))
+      ? 'compiler:Languages\\ChineseSimplified.isl'
+      : 'compiler:Default.isl';
     await writeFile(
       script,
       '\ufeff' + createInnoSetupScript({
@@ -478,7 +496,8 @@ export async function createWindowsInstaller(
         profile,
         style,
         styleAssets,
-        licenseFile
+        licenseFile,
+        languageMessagesFile
       }),
       'utf8'
     );
@@ -516,6 +535,62 @@ async function resolveProjectFile(projectRoot, relativePath, label) {
   return resolved;
 }
 
+async function prepareNsisLanguage(staging, makensis, font) {
+  const executableDirectory = path.dirname(makensis);
+  const candidates = [
+    executableDirectory,
+    path.join(executableDirectory, '..'),
+    path.join(executableDirectory, '..', '..')
+  ];
+  let languageRoot;
+  for (const candidate of candidates) {
+    const root = path.resolve(candidate);
+    if (
+      await exists(
+        path.join(root, 'Contrib', 'Language files', 'SimpChinese.nlf')
+      )
+    ) {
+      languageRoot = root;
+      break;
+    }
+  }
+  if (!languageRoot) {
+    throw new Error(
+      'NSIS language files were not found next to makensis; cannot apply style.font.'
+    );
+  }
+  const sourceDirectory = path.join(
+    languageRoot,
+    'Contrib',
+    'Language files'
+  );
+  const targetDirectory = path.join(staging, 'language');
+  await mkdir(targetDirectory, { recursive: true });
+  const raw = await readFile(
+    path.join(sourceDirectory, 'SimpChinese.nlf'),
+    'utf8'
+  );
+  const bom = raw.charCodeAt(0) === 0xfeff ? '\ufeff' : '';
+  const lines = raw.replace(/^\ufeff/, '').split(/\r?\n/);
+  const commentIndex = lines.findIndex((line) =>
+    line.startsWith('# Font and size')
+  );
+  if (commentIndex === -1 || commentIndex + 1 >= lines.length) {
+    throw new Error('NSIS SimpChinese.nlf has no font entry to override.');
+  }
+  lines[commentIndex + 1] = font;
+  await writeFile(
+    path.join(targetDirectory, 'SimpChinese.nlf'),
+    bom + lines.join('\r\n'),
+    'utf8'
+  );
+  await copyFile(
+    path.join(sourceDirectory, 'SimpChinese.nsh'),
+    path.join(targetDirectory, 'SimpChinese.nsh')
+  );
+  return targetDirectory;
+}
+
 export function createNsisInstallerScript({
   config,
   executable,
@@ -524,7 +599,8 @@ export function createNsisInstallerScript({
   profile = {},
   style = {},
   styleAssets = {},
-  licenseFile
+  licenseFile,
+  languageCommand = '!insertmacro MUI_LANGUAGE "SimpChinese"'
 }) {
   const appName = config.packageName;
   const version = config.version;
@@ -608,7 +684,7 @@ export function createNsisInstallerScript({
   }
   lines.push('!insertmacro MUI_UNPAGE_CONFIRM');
   lines.push('!insertmacro MUI_UNPAGE_INSTFILES');
-  lines.push('!insertmacro MUI_LANGUAGE "SimpChinese"');
+  lines.push(languageCommand);
   lines.push('');
   lines.push('Section "Main"');
   lines.push('  SetOutPath "$INSTDIR"');
@@ -683,9 +759,11 @@ export function createInnoSetupScript({
   profile = {},
   style = {},
   styleAssets = {},
-  licenseFile
+  licenseFile,
+  languageMessagesFile = 'compiler:Languages\\ChineseSimplified.isl'
 }) {
   const appName = config.packageName;
+  const displayName = style.brandText ?? appName;
   const version = config.version;
   const perMachine = profile.perMachine !== false;
   const allowChangeInstallDir = profile.allowChangeInstallDir !== false;
@@ -693,6 +771,7 @@ export function createInnoSetupScript({
   const startMenuShortcut = profile.startMenuShortcut !== false;
   const runAfterInstall = profile.runAfterInstall !== false;
   const theme = style.theme ?? 'modern';
+  const appearance = style.appearance ?? 'light';
   const defaultDir = profile.installDir
     ? normalizeInnoDir(profile.installDir)
     : perMachine
@@ -701,7 +780,7 @@ export function createInnoSetupScript({
   const lines = [
     '[Setup]',
     `AppId=${stableWindowsInnoAppId(appName)}`,
-    `AppName=${appName}`,
+    `AppName=${displayName}`,
     `AppVersion=${version}`,
     'AppPublisher=Kasumi',
     `DefaultDirName=${defaultDir}`,
@@ -711,11 +790,12 @@ export function createInnoSetupScript({
     'ArchitecturesInstallIn64BitMode=x64compatible',
     `OutputDir=${outputDirectory}`,
     `OutputBaseFilename=${outputBaseName}`,
-    `UninstallDisplayName=${appName}`,
+    `UninstallDisplayName=${displayName}`,
     'Compression=lzma2/ultra64',
     'SolidCompression=yes',
-    `WizardStyle=${theme === 'modern' ? 'modern' : 'classic'}`,
+    `WizardStyle=modern ${appearance}${appearance === 'dark' ? ' includetitlebar' : ''}`,
     `DisableWelcomePage=${theme === 'modern' ? 'no' : 'yes'}`,
+    'WizardResizable=yes',
     `DisableFinishedPage=${theme === 'minimal' ? 'yes' : 'no'}`
   ];
   if (installerIcon) {
@@ -731,8 +811,17 @@ export function createInnoSetupScript({
   }
   if (styleAssets.headerImage) {
     lines.push(`WizardSmallImageFile=${styleAssets.headerImage}`);
+    lines.push('WizardSmallImageBackColor=clNone');
   }
-  lines.push('', '[Languages]', 'Name: "chinesesimplified"; MessagesFile: "compiler:Languages\\ChineseSimplified.isl"');
+  if (styleAssets.wizardImage || styleAssets.sidebarImage) {
+    lines.push('WizardImageStretch=yes');
+  }
+  lines.push('', '[Languages]');
+  lines.push(
+    languageMessagesFile === 'compiler:Languages\\ChineseSimplified.isl'
+      ? 'Name: "chinesesimplified"; MessagesFile: "compiler:Languages\\ChineseSimplified.isl"'
+      : 'Name: "english"; MessagesFile: "compiler:Default.isl"'
+  );
   lines.push('', '[Tasks]');
   if (desktopShortcut) {
     lines.push('Name: "desktopicon"; Description: "创建桌面快捷方式"; Flags: unchecked');
@@ -744,15 +833,15 @@ export function createInnoSetupScript({
   lines.push(`Source: "${executable}"; DestDir: "{app}"; Flags: ignoreversion`);
   lines.push('', '[Icons]');
   if (desktopShortcut) {
-    lines.push(`Name: "{autodesktop}\\${appName}"; Filename: "{app}\\${path.basename(executable)}"; Tasks: desktopicon`);
+    lines.push(`Name: "{autodesktop}\\${displayName}"; Filename: "{app}\\${path.basename(executable)}"; Tasks: desktopicon`);
   }
   if (startMenuShortcut) {
-    lines.push(`Name: "{group}\\${appName}"; Filename: "{app}\\${path.basename(executable)}"; Tasks: startmenuicon`);
-    lines.push(`Name: "{group}\\卸载 ${appName}"; Filename: "{uninstallexe}"; Tasks: startmenuicon`);
+    lines.push(`Name: "{group}\\${displayName}"; Filename: "{app}\\${path.basename(executable)}"; Tasks: startmenuicon`);
+    lines.push(`Name: "{group}\\卸载 ${displayName}"; Filename: "{uninstallexe}"; Tasks: startmenuicon`);
   }
   if (runAfterInstall) {
     lines.push('', '[Run]');
-    lines.push(`Filename: "{app}\\${path.basename(executable)}"; Description: "运行 ${appName}"; Flags: nowait postinstall skipifsilent`);
+    lines.push(`Filename: "{app}\\${path.basename(executable)}"; Description: "运行 ${displayName}"; Flags: nowait postinstall skipifsilent`);
   }
   lines.push('');
   return lines.join('\r\n');

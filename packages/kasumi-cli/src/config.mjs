@@ -1289,9 +1289,11 @@ function parseInstallerStyle(value, location) {
     value,
     new Set([
       'theme',
+      'appearance',
       'title',
       'brandText',
       'welcomeText',
+      'font',
       'backgroundColor',
       'foregroundColor',
       'icon',
@@ -1302,6 +1304,17 @@ function parseInstallerStyle(value, location) {
     location
   );
   const result = {};
+  if ('appearance' in value) {
+    if (
+      typeof value.appearance !== 'string' ||
+      !['light', 'dark', 'dynamic'].includes(value.appearance)
+    ) {
+      throw new ConfigError(
+        `${location}.appearance must be "light", "dark" or "dynamic".`
+      );
+    }
+    result.appearance = value.appearance;
+  }
   if ('theme' in value) {
     if (typeof value.theme !== 'string' || !INSTALLER_THEMES.has(value.theme)) {
       throw new ConfigError(
@@ -1313,7 +1326,8 @@ function parseInstallerStyle(value, location) {
   for (const [key, maxLength] of [
     ['title', 120],
     ['brandText', 120],
-    ['welcomeText', 1024]
+    ['welcomeText', 1024],
+    ['font', 80]
   ]) {
     if (key in value) {
       result[key] = parseInstallerText(

@@ -205,7 +205,7 @@ KASUMI_ANDROID_KEY_PASSWORD
 | `desktopShortcut` / `startMenuShortcut` | 是否创建桌面/开始菜单快捷方式 |
 | `runAfterInstall` | 安装完成页是否提供运行应用（NSIS/Inno） |
 | `licenseFile` | 项目内许可文本文件（NSIS/Inno） |
-| `style` | `theme` 为 `modern` / `compact` / `minimal`；支持 `title`、`brandText`、`welcomeText`、`icon`、`headerImage`、`sidebarImage`、`wizardImage` |
+| `style` | `theme` 为 `modern` / `compact` / `minimal`；Inno 支持 `appearance`（`light` / `dark` / `dynamic`）与 `WizardStyle=modern dark`；NSIS 支持 `font`、`backgroundColor`、`foregroundColor`；支持 `title`、`brandText`、`welcomeText`、`icon`、`headerImage`、`sidebarImage`、`wizardImage` |
 
 `--installer <type|id>` 可在命令行只构建某个类型或指定 `id` 的方案；`windowsInstaller` 与
 `windowsInstallers` 不能同时使用。未指定 `id` 时会使用旧版不带后缀的安装器文件名。

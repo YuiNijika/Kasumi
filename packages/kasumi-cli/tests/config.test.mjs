@@ -1677,6 +1677,8 @@ test('reads multi-profile Windows installer configuration', async () => {
               licenseFile: 'assets/license.txt',
               style: {
                 theme: 'modern',
+                appearance: 'dark',
+                font: 'Microsoft YaHei UI',
                 title: '安装 SampleApp',
                 brandText: 'SampleApp',
                 welcomeText: '欢迎安装 SampleApp',
@@ -1704,6 +1706,14 @@ test('reads multi-profile Windows installer configuration', async () => {
     assert.equal(
       config.bundle.windowsInstallers[0].style.headerImage,
       'assets/header.bmp'
+    );
+    assert.equal(
+      config.bundle.windowsInstallers[0].style.appearance,
+      'dark'
+    );
+    assert.equal(
+      config.bundle.windowsInstallers[0].style.font,
+      'Microsoft YaHei UI'
     );
     assert.equal(
       config.bundle.windowsInstallers[1].perMachine,

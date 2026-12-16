@@ -704,9 +704,11 @@ def _parse_installer_style(value: Any, location: str) -> dict[str, Any] | None:
         data,
         {
             "theme",
+            "appearance",
             "title",
             "brandText",
             "welcomeText",
+            "font",
             "backgroundColor",
             "foregroundColor",
             "icon",
@@ -717,6 +719,13 @@ def _parse_installer_style(value: Any, location: str) -> dict[str, Any] | None:
         location,
     )
     result: dict[str, Any] = {}
+    if "appearance" in data:
+        appearance = data["appearance"]
+        if appearance not in ("light", "dark", "dynamic"):
+            raise ConfigError(
+                f'{location}.appearance must be "light", "dark" or "dynamic".'
+            )
+        result["appearance"] = appearance
     if "theme" in data:
         theme = data["theme"]
         if theme not in _INSTALLER_THEMES:
@@ -724,7 +733,7 @@ def _parse_installer_style(value: Any, location: str) -> dict[str, Any] | None:
                 f'{location}.theme must be "modern", "compact" or "minimal".'
             )
         result["theme"] = theme
-    for key, max_length in (("title", 120), ("brandText", 120), ("welcomeText", 1024)):
+    for key, max_length in (("title", 120), ("brandText", 120), ("welcomeText", 1024), ("font", 80)):
         if key in data:
             result[key] = _parse_installer_text(
                 data[key], f"{location}.{key}", max_length

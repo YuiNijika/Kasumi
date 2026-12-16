@@ -778,7 +778,12 @@ class KasumiConfigTest(unittest.TestCase):
                             "type": "nsis",
                             "installDir": "$PROGRAMFILES64\\SampleApp",
                             "allowChangeInstallDir": True,
-                            "style": {"theme": "modern", "title": "安装 SampleApp"},
+                            "style": {
+                                "theme": "modern",
+                                "appearance": "dark",
+                                "font": "Microsoft YaHei UI",
+                                "title": "安装 SampleApp",
+                            },
                         },
                         {
                             "type": "inno",
@@ -797,6 +802,8 @@ class KasumiConfigTest(unittest.TestCase):
         self.assertEqual(len(profiles), 2)
         self.assertEqual(profiles[0]["id"], "modern")
         self.assertEqual(profiles[0]["style"]["theme"], "modern")
+        self.assertEqual(profiles[0]["style"]["appearance"], "dark")
+        self.assertEqual(profiles[0]["style"]["font"], "Microsoft YaHei UI")
         self.assertFalse(profiles[1]["perMachine"])
         self.assertEqual(
             config.windows.bundle["windowsInstallers"][1]["type"],

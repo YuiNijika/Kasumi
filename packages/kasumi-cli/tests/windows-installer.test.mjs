@@ -193,7 +193,9 @@ test('generates Inno Setup script with custom style and optional install dir', (
     },
     style: {
       theme: 'modern',
-      title: 'Music Storm Setup'
+      appearance: 'dark',
+      title: 'Music Storm Setup',
+      brandText: 'Music Storm'
     },
     styleAssets: { wizardImage, headerImage },
     licenseFile: license
@@ -202,7 +204,9 @@ test('generates Inno Setup script with custom style and optional install dir', (
   assert.ok(script.includes('DefaultDirName={autopf}' + WINDOWS_SEP + 'MusicStorm'));
   assert.match(script, /DisableDirPage=no/);
   assert.match(script, /PrivilegesRequired=admin/);
-  assert.match(script, /WizardStyle=modern/);
+  assert.match(script, /WizardStyle=modern dark includetitlebar/);
+  assert.match(script, /WizardResizable=yes/);
+  assert.match(script, /AppName=Music Storm/);
   assert.match(script, /DisableWelcomePage=no/);
   assert.ok(script.includes('SetupIconFile=' + icon));
   assert.ok(script.includes('WizardImageFile=' + wizardImage));

@@ -72,6 +72,10 @@
                 "minimal"
               ]
             },
+            "appearance": {
+              "enum": ["light", "dark", "dynamic"],
+              "description": "Inno Setup wizard appearance; dark selects the modern dark style."
+            },
             "title": {
               "type": "string",
               "minLength": 1,
@@ -90,8 +94,9 @@
               "maxLength": 1024,
               "pattern": "^[^\"\\\\\\r\\n\\x00]+$"
             },
-          "backgroundColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "NSIS Welcome/Finish page background color."},
-          "foregroundColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "NSIS Welcome/Finish page text and install log color."},
+            "font": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[^\"\\\\\\r\\n\\x00]+$", "description": "Font family used by NSIS wizard pages, for example Microsoft YaHei UI."},
+            "backgroundColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "NSIS Welcome/Finish page background color."},
+            "foregroundColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "NSIS Welcome/Finish page text and install log color."},
             "icon": {
               "type": "string",
               "minLength": 1
