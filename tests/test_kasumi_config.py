@@ -758,5 +758,93 @@ class KasumiConfigTest(unittest.TestCase):
             read_app_config(path)
 
 
+    def test_reads_multi_profile_windows_installers(self) -> None:
+        path = self.write_config(
+            {
+                "windows": {
+                    "packageName": "kasumi-win32-example",
+                    "version": "1.2.3",
+                    "commands": ["ping", "capabilities.query"],
+                },
+                "android": {
+                    "packageName": "dev.kasumi.example",
+                    "version": "1.2.3",
+                    "commands": ["ping", "capabilities.query"],
+                },
+                "bundle": {
+                    "windowsInstallers": [
+                        {
+                            "id": "modern",
+                            "type": "nsis",
+                            "installDir": "$PROGRAMFILES64\\SampleApp",
+                            "allowChangeInstallDir": True,
+                            "style": {"theme": "modern", "title": "安装 SampleApp"},
+                        },
+                        {
+                            "type": "inno",
+                            "perMachine": False,
+                            "style": {"theme": "minimal"},
+                        },
+                    ]
+                },
+            }
+        )
+
+        config = load_config(path)
+
+        assert config.bundle is not None
+        profiles = config.bundle["windowsInstallers"]
+        self.assertEqual(len(profiles), 2)
+        self.assertEqual(profiles[0]["id"], "modern")
+        self.assertEqual(profiles[0]["style"]["theme"], "modern")
+        self.assertFalse(profiles[1]["perMachine"])
+        self.assertEqual(
+            config.windows.bundle["windowsInstallers"][1]["type"],
+            "inno",
+        )
+
+    def test_rejects_invalid_windows_installer_profiles(self) -> None:
+        base = {
+            "windows": {
+                "packageName": "kasumi-win32-example",
+                "version": "1.2.3",
+                "commands": ["ping", "capabilities.query"],
+            },
+            "android": {
+                "packageName": "dev.kasumi.example",
+                "version": "1.2.3",
+                "commands": ["ping", "capabilities.query"],
+            },
+        }
+        cases = (
+            (
+                {
+                    "windowsInstaller": "nsis",
+                    "windowsInstallers": [{"type": "nsis"}],
+                },
+                "cannot be used together",
+            ),
+            ({"windowsInstaller": {"type": "deb"}}, "nsis"),
+            (
+                {"windowsInstallers": [{"type": "nsis"}, {"type": "nsis"}]},
+                "duplicate installer id or type",
+            ),
+            (
+                {
+                    "windowsInstaller": {
+                        "type": "nsis",
+                        "style": {"theme": "fancy"},
+                    }
+                },
+                "theme must be",
+            ),
+        )
+        for bundle, pattern in cases:
+            with self.subTest(bundle=bundle):
+                path = self.write_config({**base, "bundle": bundle})
+                with self.assertRaisesRegex(ConfigError, pattern):
+                    load_config(path)
+
+
 if __name__ == "__main__":
     unittest.main()

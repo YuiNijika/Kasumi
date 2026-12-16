@@ -1643,6 +1643,115 @@ test('keeps Android development URL within the configured WebView entries', asyn
   }
 });
 
+
+test('reads multi-profile Windows installer configuration', async () => {
+  const temporaryRoot = await mkdtemp(
+    path.join(tmpdir(), 'kasumi-installer-config-test-')
+  );
+  try {
+    const configPath = path.join(temporaryRoot, 'kasumi.config.json');
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        windows: {
+          packageName: 'sample-app',
+          version: '1.2.3',
+          commands: ['ping', 'capabilities.query']
+        },
+        android: {
+          packageName: 'dev.kasumi.sample',
+          version: '1.2.3',
+          commands: ['ping', 'capabilities.query']
+        },
+        bundle: {
+          windowsInstallers: [
+            {
+              id: 'modern-nsis',
+              type: 'nsis',
+              installDir: '$PROGRAMFILES64\\SampleApp',
+              allowChangeInstallDir: true,
+              perMachine: true,
+              desktopShortcut: true,
+              startMenuShortcut: false,
+              runAfterInstall: true,
+              licenseFile: 'assets/license.txt',
+              style: {
+                theme: 'modern',
+                title: '安装 SampleApp',
+                brandText: 'SampleApp',
+                welcomeText: '欢迎安装 SampleApp',
+                backgroundColor: '#09090B',
+                foregroundColor: '#FAFAFA',
+                icon: 'icons/installer.ico',
+                headerImage: 'assets/header.bmp',
+                sidebarImage: 'assets/side.bmp'
+              }
+            },
+            {
+              id: 'compact-inno',
+              type: 'inno',
+              allowChangeInstallDir: false,
+              perMachine: false,
+              style: { theme: 'compact', wizardImage: 'assets/wizard.bmp' }
+            }
+          ]
+        }
+      }),
+      'utf8'
+    );
+    const config = await readConfig(temporaryRoot, 'kasumi.config.json');
+    assert.equal(config.bundle.windowsInstallers.length, 2);
+    assert.equal(
+      config.bundle.windowsInstallers[0].style.headerImage,
+      'assets/header.bmp'
+    );
+    assert.equal(
+      config.bundle.windowsInstallers[1].perMachine,
+      false
+    );
+    assert.equal(config.windows.bundle.windowsInstallers.length, 2);
+  } finally {
+    await rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test('rejects conflicting or invalid installer profiles', async () => {
+  const temporaryRoot = await mkdtemp(
+    path.join(tmpdir(), 'kasumi-installer-config-invalid-test-')
+  );
+  try {
+    const configPath = path.join(temporaryRoot, 'kasumi.config.json');
+    const base = {
+      windows: {
+        packageName: 'sample-app',
+        version: '1.2.3',
+        commands: ['ping', 'capabilities.query']
+      },
+      android: {
+        packageName: 'dev.kasumi.sample',
+        version: '1.2.3',
+        commands: ['ping', 'capabilities.query']
+      }
+    };
+    const cases = [
+      [{ windowsInstaller: 'nsis', windowsInstallers: [{ type: 'nsis' }] }, /cannot be used together/],
+      [{ windowsInstaller: { type: 'deb' } }, /must be "nsis", "msi" or "inno"/],
+      [{ windowsInstallers: [{ type: 'nsis' }, { type: 'nsis' }] }, /duplicate installer id or type/],
+      [{ windowsInstaller: { type: 'nsis', style: { theme: 'fancy' } } }, /theme must be/],
+      [{ windowsInstaller: { type: 'nsis', style: { title: 'bad"title' } } }, /invalid installer text/]
+    ];
+    for (const [bundle, pattern] of cases) {
+      await writeFile(configPath, JSON.stringify({ ...base, bundle }), 'utf8');
+      await assert.rejects(
+        () => readConfig(temporaryRoot, 'kasumi.config.json'),
+        pattern
+      );
+    }
+  } finally {
+    await rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
 function saveEnvironment(names) {
   return new Map(names.map((name) => [name, process.env[name]]));
 }

@@ -8,6 +8,111 @@
     "windows",
     "android"
   ],
+  "$defs": {
+    "windowsInstallerProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "description": "Optional profile id used for output filenames and --installer selection."
+        },
+        "type": {
+          "enum": [
+            "nsis",
+            "msi",
+            "inno"
+          ],
+          "description": "Installer backend: NSIS, MSI (WiX), or Inno Setup."
+        },
+        "installDir": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260,
+          "pattern": "^[^\"\\r\\n\\x00]+$",
+          "description": "Default install directory template. NSIS/Inno support variables such as $PROGRAMFILES64 or {autopf}."
+        },
+        "allowChangeInstallDir": {
+          "type": "boolean",
+          "description": "Show an install-directory page so users can choose the install location."
+        },
+        "perMachine": {
+          "type": "boolean",
+          "description": "Install for all users (admin) instead of the current user."
+        },
+        "desktopShortcut": {
+          "type": "boolean",
+          "description": "Create a desktop shortcut."
+        },
+        "startMenuShortcut": {
+          "type": "boolean",
+          "description": "Create a Start Menu shortcut."
+        },
+        "runAfterInstall": {
+          "type": "boolean",
+          "description": "Offer to run the app after installation."
+        },
+        "licenseFile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Project-relative license text shown by the installer."
+        },
+        "style": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "theme": {
+              "enum": [
+                "modern",
+                "compact",
+                "minimal"
+              ]
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[^\"\\\\\\r\\n\\x00]+$"
+            },
+            "brandText": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[^\"\\\\\\r\\n\\x00]+$"
+            },
+            "welcomeText": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^[^\"\\\\\\r\\n\\x00]+$"
+            },
+          "backgroundColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "NSIS Welcome/Finish page background color."},
+          "foregroundColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "NSIS Welcome/Finish page text and install log color."},
+            "icon": {
+              "type": "string",
+              "minLength": 1
+            },
+            "headerImage": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sidebarImage": {
+              "type": "string",
+              "minLength": 1
+            },
+            "wizardImage": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  },
   "properties": {
     "$schema": {
       "type": "string"
@@ -68,10 +173,28 @@
       "additionalProperties": false,
       "properties": {
         "windowsInstaller": {
-          "enum": [
-            "nsis",
-            "msi"
-          ]
+          "oneOf": [
+            {
+              "enum": [
+                "nsis",
+                "msi",
+                "inno"
+              ]
+            },
+            {
+              "$ref": "#/$defs/windowsInstallerProfile"
+            }
+          ],
+          "description": "Legacy single installer type or a detailed installer profile."
+        },
+        "windowsInstallers": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/windowsInstallerProfile"
+          },
+          "description": "Multiple named installer profiles built together, supporting custom styles and install locations."
         }
       }
     },

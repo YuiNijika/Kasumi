@@ -136,8 +136,12 @@ pnpm ksm build --all
 
 `icons` 使用项目内相对路径。`window`、`tray`、`installer` 必须是 `.ico`，`android`
 必须是方形 `.png`。`window` 同时写入 EXE 版本资源、窗口标题栏和任务栏；`tray` 用于
-托盘图标，未配置时回退到 `window`；`installer` 用于 NSIS/MSI 安装包；`android` 会
+托盘图标，未配置时回退到 `window`；`installer` 用于 NSIS/MSI/Inno 安装包；`android` 会
 复制为 Android 启动器图标。路径越界、扩展名不匹配或文件缺失时构建会直接失败。
+
+Windows 安装器通过根级 `bundle.windowsInstaller` 或 `bundle.windowsInstallers` 配置，支持
+NSIS、MSI 与 Inno Setup 多种方案，并可为每个方案设置安装目录、是否允许用户修改安装位置、
+全机/当前用户安装、快捷方式、许可文件以及 `style.theme` 等视觉主题。
 
 自定义标题栏需要声明可拖拽区域，并把交互控件排除在拖拽区域之外：
 

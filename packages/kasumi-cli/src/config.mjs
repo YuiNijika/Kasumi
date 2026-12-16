@@ -132,6 +132,7 @@ export async function readConfig(projectRoot, configPath) {
   );
   windows.icons = { ...root.icons, ...windows.icons };
   android.icons = { ...root.icons, ...android.icons };
+  windows.bundle = { ...(root.bundle ?? {}), ...(windows.bundle ?? {}) };
   return {
     ...root,
     appPlugins: appPlugins.appPlugins,
@@ -1246,6 +1247,175 @@ function parseSigning(value, location) {
   return result;
 }
 
+const INSTALLER_TYPES = new Set(['nsis', 'msi', 'inno']);
+const INSTALLER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const INSTALLER_TEXT_PATTERN = /^[^"\\\r\n\u0000]+$/;
+const INSTALLER_PATH_PATTERN = /^[^"\r\n\u0000]+$/;
+const INSTALLER_THEMES = new Set(['modern', 'compact', 'minimal']);
+
+function parseInstallerText(value, location, maxLength) {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > maxLength ||
+    !INSTALLER_TEXT_PATTERN.test(value)
+  ) {
+    throw new ConfigError(`${location} has invalid installer text.`);
+  }
+  return value;
+}
+
+function parseInstallerPath(value, location) {
+  if (
+    typeof value !== 'string' ||
+    value.trim() !== value ||
+    value.length === 0 ||
+    value.length > 512 ||
+    !INSTALLER_PATH_PATTERN.test(value)
+  ) {
+    throw new ConfigError(`${location} must be a safe project-relative path.`);
+  }
+  return value;
+}
+
+function parseInstallerStyle(value, location) {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isObject(value)) {
+    throw new ConfigError(`${location} must be an object.`);
+  }
+  rejectUnknown(
+    value,
+    new Set([
+      'theme',
+      'title',
+      'brandText',
+      'welcomeText',
+      'backgroundColor',
+      'foregroundColor',
+      'icon',
+      'headerImage',
+      'sidebarImage',
+      'wizardImage'
+    ]),
+    location
+  );
+  const result = {};
+  if ('theme' in value) {
+    if (typeof value.theme !== 'string' || !INSTALLER_THEMES.has(value.theme)) {
+      throw new ConfigError(
+        `${location}.theme must be "modern", "compact" or "minimal".`
+      );
+    }
+    result.theme = value.theme;
+  }
+  for (const [key, maxLength] of [
+    ['title', 120],
+    ['brandText', 120],
+    ['welcomeText', 1024]
+  ]) {
+    if (key in value) {
+      result[key] = parseInstallerText(
+        value[key],
+        `${location}.${key}`,
+        maxLength
+      );
+    }
+  }
+  for (const key of ['backgroundColor', 'foregroundColor']) {
+    if (key in value) {
+      if (
+        typeof value[key] !== 'string' ||
+        !/^#[0-9A-Fa-f]{6}$/.test(value[key])
+      ) {
+        throw new ConfigError(`${location}.${key} must be #RRGGBB.`);
+      }
+      result[key] = value[key];
+    }
+  }
+  for (const key of ['icon', 'headerImage', 'sidebarImage', 'wizardImage']) {
+    if (key in value) {
+      result[key] = parseInstallerPath(value[key], `${location}.${key}`);
+    }
+  }
+  return result;
+}
+
+function parseInstallerProfile(value, location) {
+  if (!isObject(value)) {
+    throw new ConfigError(`${location} must be an object.`);
+  }
+  rejectUnknown(
+    value,
+    new Set([
+      'id',
+      'type',
+      'installDir',
+      'allowChangeInstallDir',
+      'perMachine',
+      'desktopShortcut',
+      'startMenuShortcut',
+      'runAfterInstall',
+      'licenseFile',
+      'style'
+    ]),
+    location
+  );
+  if (typeof value.type !== 'string' || !INSTALLER_TYPES.has(value.type)) {
+    throw new ConfigError(
+      `${location}.type must be "nsis", "msi" or "inno".`
+    );
+  }
+  const result = { type: value.type };
+  if ('id' in value) {
+    if (
+      typeof value.id !== 'string' ||
+      !INSTALLER_ID_PATTERN.test(value.id)
+    ) {
+      throw new ConfigError(`${location}.id has an invalid format.`);
+    }
+    result.id = value.id;
+  }
+  if ('installDir' in value) {
+    if (
+      typeof value.installDir !== 'string' ||
+      value.installDir.trim() !== value.installDir ||
+      value.length === 0 ||
+      value.length > 260 ||
+      !INSTALLER_PATH_PATTERN.test(value.installDir)
+    ) {
+      throw new ConfigError(`${location}.installDir has an invalid format.`);
+    }
+    result.installDir = value.installDir;
+  }
+  for (const key of [
+    'allowChangeInstallDir',
+    'perMachine',
+    'desktopShortcut',
+    'startMenuShortcut',
+    'runAfterInstall'
+  ]) {
+    if (key in value) {
+      if (typeof value[key] !== 'boolean') {
+        throw new ConfigError(`${location}.${key} must be a boolean.`);
+      }
+      result[key] = value[key];
+    }
+  }
+  if ('licenseFile' in value) {
+    result.licenseFile = parseInstallerPath(
+      value.licenseFile,
+      `${location}.licenseFile`
+    );
+  }
+  const style = parseInstallerStyle(value.style, `${location}.style`);
+  if (style !== undefined) {
+    result.style = style;
+  }
+  return result;
+}
+
 function parseBundle(value, location) {
   if (value === undefined) {
     return {};
@@ -1253,15 +1423,56 @@ function parseBundle(value, location) {
   if (!isObject(value)) {
     throw new ConfigError(`${location} must be an object.`);
   }
-  rejectUnknown(value, new Set(['windowsInstaller']), location);
+  rejectUnknown(
+    value,
+    new Set(['windowsInstaller', 'windowsInstallers']),
+    location
+  );
+  if ('windowsInstaller' in value && 'windowsInstallers' in value) {
+    throw new ConfigError(
+      `${location}.windowsInstaller and ${location}.windowsInstallers cannot be used together.`
+    );
+  }
   const result = {};
   if ('windowsInstaller' in value) {
-    if (value.windowsInstaller !== 'nsis' && value.windowsInstaller !== 'msi') {
-      throw new ConfigError(
-        `${location}.windowsInstaller must be "nsis" or "msi".`
+    if (typeof value.windowsInstaller === 'string') {
+      if (!INSTALLER_TYPES.has(value.windowsInstaller)) {
+        throw new ConfigError(
+          `${location}.windowsInstaller must be "nsis", "msi" or "inno".`
+        );
+      }
+      result.windowsInstaller = value.windowsInstaller;
+    } else {
+      result.windowsInstaller = parseInstallerProfile(
+        value.windowsInstaller,
+        `${location}.windowsInstaller`
       );
     }
-    result.windowsInstaller = value.windowsInstaller;
+  }
+  if ('windowsInstallers' in value) {
+    if (
+      !Array.isArray(value.windowsInstallers) ||
+      value.windowsInstallers.length === 0
+    ) {
+      throw new ConfigError(
+        `${location}.windowsInstallers must be a non-empty array.`
+      );
+    }
+    const profiles = [];
+    const seen = new Set();
+    for (const [index, entry] of value.windowsInstallers.entries()) {
+      const itemLocation = `${location}.windowsInstallers[${index}]`;
+      const profile = parseInstallerProfile(entry, itemLocation);
+      const effectiveId = profile.id ?? profile.type;
+      if (seen.has(effectiveId)) {
+        throw new ConfigError(
+          `${itemLocation} has duplicate installer id or type: ${effectiveId}.`
+        );
+      }
+      seen.add(effectiveId);
+      profiles.push(profile);
+    }
+    result.windowsInstallers = profiles;
   }
   return result;
 }

@@ -74,7 +74,12 @@ function applyValueOption(options, name, value) {
     return;
   }
   if (name === 'installer') {
-    if (value !== 'nsis' && value !== 'msi') {
+    if (
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value) ||
+      ['deb', 'rpm', 'dmg', 'pkg', 'appimage', 'snap', 'flatpak'].includes(
+        value.toLowerCase()
+      )
+    ) {
       throw new Error(`Invalid installer: ${value}`);
     }
     options.installer = value;

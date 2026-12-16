@@ -118,8 +118,10 @@ export async function run(argv) {
   await buildFrontend(projectRoot, config);
   if (options.command === 'package') {
     if (options.platforms.has('windows')) {
-      const output = await packageWindows(projectRoot, config.windows, options);
-      console.log(`Windows package: ${output}`);
+      const outputs = await packageWindows(projectRoot, config.windows, options);
+      for (const output of outputs) {
+        console.log(`Windows package: ${output}`);
+      }
     }
     if (options.platforms.has('android')) {
       const output = await packageAndroid(projectRoot, config.android);
@@ -445,7 +447,7 @@ Options:
   --config <path>            Configuration file, default kasumi.config.json
   --external-web             Copy Windows web assets beside the executable
   --with-webview2-loader     Bundle WebView2Loader.dll
-  --installer <type>         Windows installer type: nsis or msi
+  --installer <type|id>      Windows installer type (nsis, msi, inno) or profile id
   -h, --help                 Show this help
   -v, --version              Show the kasumi-cli version`);
 }

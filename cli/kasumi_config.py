@@ -666,19 +666,192 @@ def _parse_signing(value: Any, location: str) -> dict[str, str] | None:
     return result
 
 
+_INSTALLER_TYPES = ("nsis", "msi", "inno")
+_INSTALLER_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_INSTALLER_TEXT_PATTERN = re.compile(r'^[^"\\\r\n\x00]+$')
+_INSTALLER_PATH_PATTERN = re.compile(r'^[^"\r\n\x00]+$')
+_INSTALLER_THEMES = ("modern", "compact", "minimal")
+
+
+def _parse_installer_text(value: Any, location: str, max_length: int) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > max_length
+        or not _INSTALLER_TEXT_PATTERN.fullmatch(value)
+    ):
+        raise ConfigError(f"{location} has invalid installer text.")
+    return value
+
+
+def _parse_installer_path(value: Any, location: str) -> str:
+    if (
+        not isinstance(value, str)
+        or value.strip() != value
+        or not value
+        or len(value) > 512
+        or not _INSTALLER_PATH_PATTERN.fullmatch(value)
+    ):
+        raise ConfigError(f"{location} must be a safe project-relative path.")
+    return value
+
+
+def _parse_installer_style(value: Any, location: str) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    data = _expect_object(value, location)
+    _reject_unknown_keys(
+        data,
+        {
+            "theme",
+            "title",
+            "brandText",
+            "welcomeText",
+            "backgroundColor",
+            "foregroundColor",
+            "icon",
+            "headerImage",
+            "sidebarImage",
+            "wizardImage",
+        },
+        location,
+    )
+    result: dict[str, Any] = {}
+    if "theme" in data:
+        theme = data["theme"]
+        if theme not in _INSTALLER_THEMES:
+            raise ConfigError(
+                f'{location}.theme must be "modern", "compact" or "minimal".'
+            )
+        result["theme"] = theme
+    for key, max_length in (("title", 120), ("brandText", 120), ("welcomeText", 1024)):
+        if key in data:
+            result[key] = _parse_installer_text(
+                data[key], f"{location}.{key}", max_length
+            )
+    for key in ("backgroundColor", "foregroundColor"):
+        if key in data:
+            color = data[key]
+            if not isinstance(color, str) or not re.fullmatch(
+                r"#[0-9A-Fa-f]{6}", color
+            ):
+                raise ConfigError(f"{location}.{key} must be #RRGGBB.")
+            result[key] = color
+    for key in ("icon", "headerImage", "sidebarImage", "wizardImage"):
+        if key in data:
+            result[key] = _parse_installer_path(data[key], f"{location}.{key}")
+    return result
+
+
+def _parse_installer_profile(value: Any, location: str) -> dict[str, Any]:
+    data = _expect_object(value, location)
+    _reject_unknown_keys(
+        data,
+        {
+            "id",
+            "type",
+            "installDir",
+            "allowChangeInstallDir",
+            "perMachine",
+            "desktopShortcut",
+            "startMenuShortcut",
+            "runAfterInstall",
+            "licenseFile",
+            "style",
+        },
+        location,
+    )
+    installer_type = data.get("type")
+    if installer_type not in _INSTALLER_TYPES:
+        raise ConfigError(
+            f'{location}.type must be "nsis", "msi" or "inno".'
+        )
+    result: dict[str, Any] = {"type": installer_type}
+    if "id" in data:
+        installer_id = data["id"]
+        if (
+            not isinstance(installer_id, str)
+            or not _INSTALLER_ID_PATTERN.fullmatch(installer_id)
+        ):
+            raise ConfigError(f"{location}.id has an invalid format.")
+        result["id"] = installer_id
+    if "installDir" in data:
+        install_dir = data["installDir"]
+        if (
+            not isinstance(install_dir, str)
+            or install_dir.strip() != install_dir
+            or not install_dir
+            or len(install_dir) > 260
+            or not _INSTALLER_PATH_PATTERN.fullmatch(install_dir)
+        ):
+            raise ConfigError(f"{location}.installDir has an invalid format.")
+        result["installDir"] = install_dir
+    for key in (
+        "allowChangeInstallDir",
+        "perMachine",
+        "desktopShortcut",
+        "startMenuShortcut",
+        "runAfterInstall",
+    ):
+        if key in data:
+            if not isinstance(data[key], bool):
+                raise ConfigError(f"{location}.{key} must be a boolean.")
+            result[key] = data[key]
+    if "licenseFile" in data:
+        result["licenseFile"] = _parse_installer_path(
+            data["licenseFile"], f"{location}.licenseFile"
+        )
+    style = _parse_installer_style(data.get("style"), f"{location}.style")
+    if style is not None:
+        result["style"] = style
+    return result
+
+
 def _parse_bundle(value: Any, location: str) -> dict[str, Any] | None:
     if value is None:
         return None
     data = _expect_object(value, location)
-    _reject_unknown_keys(data, {"windowsInstaller"}, location)
+    _reject_unknown_keys(
+        data, {"windowsInstaller", "windowsInstallers"}, location
+    )
+    if "windowsInstaller" in data and "windowsInstallers" in data:
+        raise ConfigError(
+            f"{location}.windowsInstaller and {location}.windowsInstallers "
+            "cannot be used together."
+        )
     result: dict[str, Any] = {}
     if "windowsInstaller" in data:
         installer = data["windowsInstaller"]
-        if installer not in ("nsis", "msi"):
-            raise ConfigError(
-                f"{location}.windowsInstaller must be \"nsis\" or \"msi\"."
+        if isinstance(installer, str):
+            if installer not in _INSTALLER_TYPES:
+                raise ConfigError(
+                    f'{location}.windowsInstaller must be "nsis", "msi" or "inno".'
+                )
+            result["windowsInstaller"] = installer
+        else:
+            result["windowsInstaller"] = _parse_installer_profile(
+                installer, f"{location}.windowsInstaller"
             )
-        result["windowsInstaller"] = installer
+    if "windowsInstallers" in data:
+        profiles = data["windowsInstallers"]
+        if not isinstance(profiles, list) or not profiles:
+            raise ConfigError(
+                f"{location}.windowsInstallers must be a non-empty array."
+            )
+        parsed: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for index, entry in enumerate(profiles):
+            item_location = f"{location}.windowsInstallers[{index}]"
+            profile = _parse_installer_profile(entry, item_location)
+            effective_id = profile.get("id") or profile["type"]
+            if effective_id in seen:
+                raise ConfigError(
+                    f"{item_location} has duplicate installer id or type: "
+                    f"{effective_id}."
+                )
+            seen.add(effective_id)
+            parsed.append(profile)
+        result["windowsInstallers"] = parsed
     return result
 
 
@@ -1468,9 +1641,12 @@ def load_config(path: Path) -> KasumiConfig:
         extension_permissions=extension_permissions,
         app_plugin_definitions=app_plugins,
     )
+    root_bundle = _parse_bundle(data.get("bundle"), "configuration.bundle")
+    windows_bundle = {**dict(root_bundle or {}), **dict(windows.bundle or {})}
     windows = replace(
         windows,
         icons={**dict(root_icons or {}), **dict(windows.icons or {})} or None,
+        bundle=windows_bundle or None,
     )
     android = replace(
         android,
@@ -1486,7 +1662,7 @@ def load_config(path: Path) -> KasumiConfig:
         signing=_parse_signing(
             data.get("signing"), "configuration.signing"
         ),
-        bundle=_parse_bundle(data.get("bundle"), "configuration.bundle"),
+        bundle=root_bundle,
         windows=windows,
         android=android,
         app_plugins=app_plugins,

@@ -153,6 +153,63 @@ KASUMI_ANDROID_KEY_PASSWORD
 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 的 `build-tools` 中选择数值版本最高的
 `apksigner`。只有 `apksigner verify` 通过后，APK 才会复制到 `.ksm/dist/packages/`。
 
+### Windows 安装器
+
+`ksm package --windows` 默认生成可运行的 Windows ZIP；通过根级 `bundle` 可额外生成安装器。
+`windowsInstaller` 支持字符串 `"nsis"` / `"msi"` / `"inno"`，也支持对象配置单个安装器；
+`windowsInstallers` 可定义多个命名方案，在同一次打包中输出多个安装器：
+
+```json
+{
+  "bundle": {
+    "windowsInstallers": [
+      {
+        "id": "modern",
+        "type": "nsis",
+        "installDir": "$PROGRAMFILES64\\MusicStorm",
+        "allowChangeInstallDir": true,
+        "perMachine": true,
+        "desktopShortcut": true,
+        "startMenuShortcut": true,
+        "runAfterInstall": true,
+        "licenseFile": "assets/license.txt",
+        "style": {
+          "theme": "modern",
+          "title": "安装 Music Storm",
+          "brandText": "MusicStorm",
+          "welcomeText": "欢迎安装 Music Storm",
+          "icon": "icons/installer.ico",
+          "headerImage": "assets/header.bmp",
+          "sidebarImage": "assets/side.bmp"
+        }
+      },
+      {
+        "id": "slim",
+        "type": "inno",
+        "allowChangeInstallDir": false,
+        "perMachine": false,
+        "style": { "theme": "minimal" }
+      }
+    ]
+  }
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `type` | `nsis`、`msi`（WiX `candle`/`light`）或 `inno`（`iscc`） |
+| `id` | 可选方案名，用于输出文件名与 `--installer <id>` 选择 |
+| `installDir` | 默认安装目录模板；NSIS 使用 `$PROGRAMFILES64` 等变量，Inno 使用 `{autopf}` / `{localappdata}`，MSI 解析常见前缀后生成目录树 |
+| `allowChangeInstallDir` | 是否显示可选安装位置页面；不指定时 NSIS/Inno 默认开启，MSI 默认关闭 |
+| `perMachine` | `true` 全机安装（管理员），`false` 当前用户安装；默认 `true` |
+| `desktopShortcut` / `startMenuShortcut` | 是否创建桌面/开始菜单快捷方式 |
+| `runAfterInstall` | 安装完成页是否提供运行应用（NSIS/Inno） |
+| `licenseFile` | 项目内许可文本文件（NSIS/Inno） |
+| `style` | `theme` 为 `modern` / `compact` / `minimal`；支持 `title`、`brandText`、`welcomeText`、`icon`、`headerImage`、`sidebarImage`、`wizardImage` |
+
+`--installer <type|id>` 可在命令行只构建某个类型或指定 `id` 的方案；`windowsInstaller` 与
+`windowsInstallers` 不能同时使用。未指定 `id` 时会使用旧版不带后缀的安装器文件名。
+
 ## 开发服务器与来源
 
 Windows 与 Android 生产宿主只接受 `https://app.local`。Android 开发入口与 HTML 白名单
