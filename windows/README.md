@@ -598,6 +598,12 @@ View。尺寸边界会夹取到父窗口客户区；创建参数和 `SetBounds()
 - `overwrite` 缺省为 `false`；目标存在返回 `IO_ERROR`。
 - 请求 ID 在创建 `.part` 文件前原子占用；同一 ID 的并发下载返回 `BUSY`。
 
+宿主通用传输基于 WinHTTP（Schannel），适合下载和同源可控接口；它的 TLS/HTTP 指纹与
+Tauri2 的 `reqwest + rustls` 不同。对会校验 TLS 指纹或设备指纹的第三方服务（例如
+网易云 eapi 扫码登录），应用插件应自行提供与 Tauri2 一致的 `reqwest`（`rustls-tls`）
+静态库后端，通过 C ABI 链接进插件，并在插件内执行域名白名单、Cookie 隔离、设备指纹
+轮换与脱敏日志；不要强制复用 WinHTTP 或把应用级 cookie 逻辑下沉到宿主。
+
 `shell.openExternal` 使用 `ShellExecuteW`，服务层再次执行精确 origin 白名单校验。
 默认空白名单，调用方必须通过 `KSMWindowsHostServices` 或 `KSMWebView2Host` 构造参数
 显式配置允许的 `http` / `https` origin。
