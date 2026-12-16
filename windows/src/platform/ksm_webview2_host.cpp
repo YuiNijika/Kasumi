@@ -2452,14 +2452,6 @@ struct KSMWebView2View::Impl
               }
               const std::wstring mime = ToWide(resource->mime_type);
               std::wstring headers = L"Content-Type: " + mime + L"\r\n";
-              if (*path == "index.html") {
-                headers += L"Content-Security-Policy: ";
-                headers += ToWide(
-                    KSMWebViewSecurity::ContentSecurityPolicy(
-                        self->allowed_http_origins
-                    ));
-                headers += L"\r\n";
-              }
               headers += L"Cache-Control: no-cache\r\n";
               ComPtr<ICoreWebView2WebResourceResponse> response;
               if (SUCCEEDED(self->environment->CreateWebResourceResponse(
