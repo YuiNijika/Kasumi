@@ -381,6 +381,15 @@
                 "type": "string",
                 "pattern": "^https://(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::[0-9]{1,5})?$"
               }
+            },
+            "cspSources": {
+              "type": "array",
+              "uniqueItems": true,
+              "description": "Additional CSP source expressions such as https://*.music.126.net for image, media and connect directives.",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:https?://[^\\s;'\"]+|wss?://[^\\s;'\"]+|data:|blob:|'self'|'none')$"
+              }
             }
           }
         },
@@ -499,6 +508,78 @@
               "maxLength": 240,
               "pattern": "^[^\"\\\\;\\u0000-\\u001F\\u007F]+$",
               "description": "Error page footer hint. Quotes, backslashes, semicolons and control characters are rejected."
+            }
+          }
+        },
+        "loading": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Customize the native WebView2 initialization screen.",
+          "properties": {
+            "backgroundColor": {
+              "type": "string",
+              "pattern": "^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+              "description": "Loading surface background as #RRGGBB or #AARRGGBB."
+            },
+            "cardColor": {
+              "type": "string",
+              "pattern": "^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+              "description": "Loading surface rail/card color."
+            },
+            "borderColor": {
+              "type": "string",
+              "pattern": "^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+              "description": "Loading surface border color."
+            },
+            "textColor": {
+              "type": "string",
+              "pattern": "^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+              "description": "Primary loading text color."
+            },
+            "mutedTextColor": {
+              "type": "string",
+              "pattern": "^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+              "description": "Secondary loading text color."
+            },
+            "accentColor": {
+              "type": "string",
+              "pattern": "^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+              "description": "Loading progress accent color."
+            },
+            "brandText": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "pattern": "^[^\"\\\\;\\u0000-\\u001F\\u007F]+$",
+              "description": "Brand title shown in the loading sidebar."
+            },
+            "eyebrow": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "pattern": "^[^\"\\\\;\\u0000-\\u001F\\u007F]+$",
+              "description": "Small uppercase label under the brand."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[^\"\\\\;\\u0000-\\u001F\\u007F]+$",
+              "description": "Loading screen main title."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[^\"\\\\;\\u0000-\\u001F\\u007F]+$",
+              "description": "Loading status message."
+            },
+            "hint": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\"\\\\;\\u0000-\\u001F\\u007F]+$",
+              "description": "Loading screen footer hint."
             }
           }
         },
@@ -659,6 +740,15 @@
               "items": {
                 "type": "string",
                 "pattern": "^https://(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::[0-9]{1,5})?$"
+              }
+            },
+            "cspSources": {
+              "type": "array",
+              "uniqueItems": true,
+              "description": "Additional CSP source expressions such as https://*.music.126.net for image, media and connect directives.",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:https?://[^\\s;'\"]+|wss?://[^\\s;'\"]+|data:|blob:|'self'|'none')$"
               }
             }
           }

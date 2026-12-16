@@ -207,6 +207,45 @@ KSMWebView2ErrorPageOptions ConfiguredErrorPageOptions() {
   return options;
 }
 
+
+KSMWebView2LoadingOptions ConfiguredLoadingOptions() {
+  KSMWebView2LoadingOptions options;
+#if defined(KASUMI_LOADING_BACKGROUND_COLOR)
+  options.background_color = "#" KASUMI_LOADING_BACKGROUND_COLOR;
+#endif
+#if defined(KASUMI_LOADING_CARD_COLOR)
+  options.card_color = "#" KASUMI_LOADING_CARD_COLOR;
+#endif
+#if defined(KASUMI_LOADING_BORDER_COLOR)
+  options.border_color = "#" KASUMI_LOADING_BORDER_COLOR;
+#endif
+#if defined(KASUMI_LOADING_TEXT_COLOR)
+  options.text_color = "#" KASUMI_LOADING_TEXT_COLOR;
+#endif
+#if defined(KASUMI_LOADING_MUTED_TEXT_COLOR)
+  options.muted_text_color = "#" KASUMI_LOADING_MUTED_TEXT_COLOR;
+#endif
+#if defined(KASUMI_LOADING_ACCENT_COLOR)
+  options.accent_color = "#" KASUMI_LOADING_ACCENT_COLOR;
+#endif
+#if defined(KASUMI_LOADING_BRAND_TEXT)
+  options.brand_text = KASUMI_LOADING_BRAND_TEXT;
+#endif
+#if defined(KASUMI_LOADING_EYEBROW)
+  options.eyebrow = KASUMI_LOADING_EYEBROW;
+#endif
+#if defined(KASUMI_LOADING_TITLE)
+  options.title = KASUMI_LOADING_TITLE;
+#endif
+#if defined(KASUMI_LOADING_MESSAGE)
+  options.message = KASUMI_LOADING_MESSAGE;
+#endif
+#if defined(KASUMI_LOADING_HINT)
+  options.hint = KASUMI_LOADING_HINT;
+#endif
+  return options;
+}
+
 int ConfiguredWindowWidth() {
 #if defined(KASUMI_WINDOW_WIDTH)
   return KASUMI_WINDOW_WIDTH > 0 ? KASUMI_WINDOW_WIDTH : 1080;
@@ -442,7 +481,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
  KasumiAppPlugins(),
  ConfiguredPermissions(), ConfiguredHttpOrigins(),
  ConfiguredWindowBackgroundColor(), ConfiguredErrorPageOptions(),
- ConfiguredFrameworkPlugins(), ConfiguredAppPlugins()));
+ ConfiguredFrameworkPlugins(), ConfiguredAppPlugins(), ConfiguredLoadingOptions()));
 
   KSMWebView2Host *host_pointer = host.get();
   if (!host->Initialize(

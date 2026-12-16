@@ -85,6 +85,7 @@ class PlatformConfig:
     http_allowed_origins: tuple[str, ...] = ()
     window: dict[str, Any] | None = None
     error_page: dict[str, str] | None = None
+    loading: dict[str, str] | None = None
     tray: dict[str, Any] | None = None
     icons: dict[str, str] | None = None
     resources: tuple[str, ...] = ()
@@ -158,6 +159,7 @@ def _platform_config(
     if allow_decorations:
         allowed_fields.add("decorations")
         allowed_fields.add("errorPage")
+        allowed_fields.add("loading")
         allowed_fields.add("window")
         allowed_fields.add("tray")
     if allow_webview:
@@ -290,12 +292,21 @@ def _platform_config(
             data.get("http"),
             f"{location}.http",
             {"https"},
+            allow_csp=True,
         ),
         window=window,
         error_page=(
             _parse_error_page(
                 data.get("errorPage"),
                 f"{location}.errorPage",
+            )
+            if allow_decorations
+            else None
+        ),
+        loading=(
+            _parse_loading(
+                data.get("loading"),
+                f"{location}.loading",
             )
             if allow_decorations
             else None
@@ -582,6 +593,48 @@ def _parse_error_page(value: Any, location: str) -> dict[str, str] | None:
         {*color_fields, *text_fields},
         location,
     )
+    result: dict[str, str] = {}
+    for key in color_fields:
+        if key not in data:
+            continue
+        color = _expect_string(data[key], f"{location}.{key}")
+        if not WINDOW_BACKGROUND_PATTERN.fullmatch(color):
+            raise ConfigError(
+                f"{location}.{key} must be #RRGGBB or #AARRGGBB."
+            )
+        result[key] = color
+    for key, max_length in text_fields.items():
+        if key not in data:
+            continue
+        text = _expect_string(data[key], f"{location}.{key}")
+        if len(text) > max_length or not ERROR_PAGE_TEXT_PATTERN.fullmatch(text):
+            raise ConfigError(
+                f"{location}.{key} must be 1-{max_length} safe characters."
+            )
+        result[key] = text
+    return result
+
+
+def _parse_loading(value: Any, location: str) -> dict[str, str] | None:
+    if value is None:
+        return None
+    data = _expect_object(value, location)
+    color_fields = (
+        "backgroundColor",
+        "cardColor",
+        "borderColor",
+        "textColor",
+        "mutedTextColor",
+        "accentColor",
+    )
+    text_fields = {
+        "brandText": 60,
+        "eyebrow": 60,
+        "title": 80,
+        "message": 120,
+        "hint": 200,
+    }
+    _reject_unknown_keys(data, {*color_fields, *text_fields}, location)
     result: dict[str, str] = {}
     for key in color_fields:
         if key not in data:
@@ -1054,11 +1107,36 @@ def _parse_origins(
     value: Any,
     location: str,
     protocols: set[str],
+    allow_csp: bool = False,
 ) -> tuple[str, ...]:
     if value is None:
         return ()
     data = _expect_object(value, location)
-    _reject_unknown_keys(data, {"allowedOrigins"}, location)
+    allowed_keys = {"allowedOrigins"}
+    if allow_csp:
+        allowed_keys.add("cspSources")
+    _reject_unknown_keys(data, allowed_keys, location)
+    if allow_csp and "cspSources" in data:
+        raw_csp = data["cspSources"]
+        if not isinstance(raw_csp, list):
+            raise ConfigError(f"{location}.cspSources must be an array.")
+        seen_csp: set[str] = set()
+        for index, source in enumerate(raw_csp):
+            source_location = f"{location}.cspSources[{index}]"
+            if (
+                not isinstance(source, str)
+                or source.strip() != source
+                or not re.fullmatch(
+                    r"(?:https?://[^\s;'\"]+|wss?://[^\s;'\"]+|data:|blob:|'self'|'none')",
+                    source,
+                )
+            ):
+                raise ConfigError(f"{source_location} is invalid.")
+            if source in seen_csp:
+                raise ConfigError(
+                    f"{location}.cspSources contains a duplicate source: {source}."
+                )
+            seen_csp.add(source)
     raw_origins = data.get("allowedOrigins", [])
     if not isinstance(raw_origins, list):
         raise ConfigError(f"{location}.allowedOrigins must be an array.")

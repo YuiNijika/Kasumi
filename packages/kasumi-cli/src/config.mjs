@@ -600,6 +600,7 @@ function parsePlatform(
     allowedFields.add('window');
     allowedFields.add('tray');
     allowedFields.add('errorPage');
+    allowedFields.add('loading');
   }
   if (webviewConfig !== undefined) {
     allowedFields.add('webview');
@@ -707,13 +708,7 @@ function parsePlatform(
         new Set(['http:', 'https:'])
       )
     },
-    http: {
-      allowedOrigins: parseOrigins(
-        value.http,
-        `${location}.http`,
-        new Set(['https:'])
-      )
-    },
+    http: parseHttp(value.http, `${location}.http`),
     window,
     tray: parseTray(value.tray, `${location}.tray`),
     icons: parseIcons(value.icons, `${location}.icons`),
@@ -727,6 +722,7 @@ function parsePlatform(
       value.errorPage,
       `${location}.errorPage`
     );
+    result.loading = parseLoading(value.loading, `${location}.loading`);
   }
   if (webviewConfig !== undefined) {
     result.webview = webviewConfig;
@@ -997,6 +993,67 @@ function parseErrorPage(value, location) {
   const textFields = {
     title: 80,
     hint: 240
+  };
+  rejectUnknown(
+    value,
+    new Set([...colorFields, ...Object.keys(textFields)]),
+    location
+  );
+  const result = {};
+  for (const key of colorFields) {
+    if (!(key in value)) {
+      continue;
+    }
+    if (
+      typeof value[key] !== 'string' ||
+      !ERROR_PAGE_COLOR_PATTERN.test(value[key])
+    ) {
+      throw new ConfigError(
+        `${location}.${key} must be #RRGGBB or #AARRGGBB.`
+      );
+    }
+    result[key] = value[key];
+  }
+  for (const [key, maxLength] of Object.entries(textFields)) {
+    if (!(key in value)) {
+      continue;
+    }
+    if (
+      typeof value[key] !== 'string' ||
+      value[key].length === 0 ||
+      value[key].length > maxLength ||
+      !ERROR_PAGE_TEXT_PATTERN.test(value[key])
+    ) {
+      throw new ConfigError(
+        `${location}.${key} must be 1-${maxLength} safe characters.`
+      );
+    }
+    result[key] = value[key];
+  }
+  return result;
+}
+
+function parseLoading(value, location) {
+  if (value === undefined) {
+    return {};
+  }
+  if (!isObject(value)) {
+    throw new ConfigError(`${location} must be an object.`);
+  }
+  const colorFields = [
+    'backgroundColor',
+    'cardColor',
+    'borderColor',
+    'textColor',
+    'mutedTextColor',
+    'accentColor'
+  ];
+  const textFields = {
+    brandText: 60,
+    eyebrow: 60,
+    title: 80,
+    message: 120,
+    hint: 200
   };
   rejectUnknown(
     value,
@@ -1554,6 +1611,52 @@ function parseCommands(value, location, availableCommands) {
     COMMAND_PATTERN,
     true
   );
+}
+
+function parseHttp(value, location) {
+  if (value === undefined) {
+    return { allowedOrigins: [], cspSources: [] };
+  }
+  if (!isObject(value)) {
+    throw new ConfigError(`${location} must be an object.`);
+  }
+  rejectUnknown(value, new Set(['allowedOrigins', 'cspSources']), location);
+  return {
+    allowedOrigins: parseOrigins(
+      { allowedOrigins: value.allowedOrigins },
+      location,
+      new Set(['https:'])
+    ),
+    cspSources: parseCspSources(value.cspSources, `${location}.cspSources`)
+  };
+}
+
+function parseCspSources(value, location) {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new ConfigError(`${location} must be an array.`);
+  }
+  const pattern =
+    /^(?:https?:\/\/[^\s;'\"]+|wss?:\/\/[^\s;'\"]+|data:|blob:|'self'|'none')$/;
+  const sources = [];
+  for (const [index, source] of value.entries()) {
+    if (
+      typeof source !== 'string' ||
+      source.trim() !== source ||
+      !pattern.test(source)
+    ) {
+      throw new ConfigError(`${location}[${index}] is invalid.`);
+    }
+    if (sources.includes(source)) {
+      throw new ConfigError(
+        `${location} contains a duplicate source: ${source}.`
+      );
+    }
+    sources.push(source);
+  }
+  return sources;
 }
 
 function parseOrigins(value, location, protocols) {

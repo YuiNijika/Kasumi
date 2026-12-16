@@ -44,6 +44,20 @@ struct KSMWebView2ErrorPageOptions {
   std::string hint;
 };
 
+struct KSMWebView2LoadingOptions {
+  std::string background_color;
+  std::string card_color;
+  std::string border_color;
+  std::string text_color;
+  std::string muted_text_color;
+  std::string accent_color;
+  std::string brand_text;
+  std::string eyebrow;
+  std::string title;
+  std::string message;
+  std::string hint;
+};
+
 std::uint64_t AllocateKSMWindowId();
 
 class KSMWebView2Host {
@@ -67,7 +81,8 @@ public:
                   std::string background_color = {},
                   KSMWebView2ErrorPageOptions error_page = {},
                   std::vector<std::string> framework_plugins = {},
-                  std::vector<std::string> required_app_plugins = {});
+                  std::vector<std::string> required_app_plugins = {},
+                  KSMWebView2LoadingOptions loading = {});
   ~KSMWebView2Host();
 
   KSMWebView2Host(const KSMWebView2Host &) = delete;

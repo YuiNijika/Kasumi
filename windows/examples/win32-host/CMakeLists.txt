@@ -380,6 +380,29 @@ foreach(
     endif()
 endforeach()
 
+foreach(
+    variable
+    KASUMI_LOADING_BACKGROUND_COLOR
+    KASUMI_LOADING_CARD_COLOR
+    KASUMI_LOADING_BORDER_COLOR
+    KASUMI_LOADING_TEXT_COLOR
+    KASUMI_LOADING_MUTED_TEXT_COLOR
+    KASUMI_LOADING_ACCENT_COLOR
+    KASUMI_LOADING_BRAND_TEXT
+    KASUMI_LOADING_EYEBROW
+    KASUMI_LOADING_TITLE
+    KASUMI_LOADING_MESSAGE
+    KASUMI_LOADING_HINT
+)
+    if(NOT "${${variable}}" STREQUAL "")
+        target_compile_definitions(
+            kasumi_win32_example
+            PRIVATE
+                ${variable}="${${variable}}"
+        )
+    endif()
+endforeach()
+
 set(
     KASUMI_EXAMPLE_WEB_ROOT
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../examples/showcase"

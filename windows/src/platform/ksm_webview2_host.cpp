@@ -576,29 +576,29 @@ KSMWebViewLoadingPalette LoadingPaletteFor(
   const COLORREF base = RGB(background.R, background.G, background.B);
   if (ColorLuminance(base) < 128) {
     return {
-        RGB(17, 18, 23),
-        RGB(29, 32, 41),
-        RGB(27, 30, 38),
-        RGB(11, 13, 18),
-        RGB(51, 56, 69),
-        RGB(245, 247, 251),
-        RGB(157, 164, 179),
-        RGB(111, 159, 255),
-        RGB(255, 255, 255),
-        RGB(255, 107, 102),
+        RGB(9, 9, 11),
+        RGB(14, 14, 17),
+        RGB(17, 17, 20),
+        RGB(0, 0, 0),
+        RGB(39, 39, 42),
+        RGB(250, 250, 250),
+        RGB(161, 161, 170),
+        RGB(250, 250, 250),
+        RGB(9, 9, 11),
+        RGB(248, 113, 113),
     };
   }
   return {
-      RGB(249, 250, 253),
-      RGB(237, 240, 247),
       RGB(255, 255, 255),
-      RGB(220, 225, 235),
-      RGB(212, 218, 229),
-      RGB(25, 28, 35),
-      RGB(104, 111, 126),
-      RGB(43, 108, 255),
-      RGB(255, 255, 255),
-      RGB(212, 60, 56),
+      RGB(250, 250, 250),
+      RGB(244, 244, 245),
+      RGB(0, 0, 0),
+      RGB(228, 228, 231),
+      RGB(9, 9, 11),
+      RGB(113, 113, 122),
+      RGB(24, 24, 27),
+      RGB(250, 250, 250),
+      RGB(220, 38, 38),
   };
 }
 
@@ -679,6 +679,90 @@ KSMWebViewLoadingPalette ApplyErrorStyle(
   return palette;
 }
 
+struct KSMWebViewLoadingStyle {
+  std::optional<COREWEBVIEW2_COLOR> background;
+  std::optional<COLORREF> card;
+  std::optional<COLORREF> border;
+  std::optional<COLORREF> text;
+  std::optional<COLORREF> muted_text;
+  std::optional<COLORREF> accent;
+  std::wstring brand_text;
+  std::wstring eyebrow;
+  std::wstring title;
+  std::wstring message;
+  std::wstring hint;
+};
+
+KSMWebViewLoadingStyle BuildLoadingStyle(
+    const KSMWebView2LoadingOptions &options
+) {
+  KSMWebViewLoadingStyle style;
+  if (const auto background = ParseOptionalColor(options.background_color)) {
+    style.background = COREWEBVIEW2_COLOR{
+        255,
+        static_cast<BYTE>(GetRValue(*background)),
+        static_cast<BYTE>(GetGValue(*background)),
+        static_cast<BYTE>(GetBValue(*background)),
+    };
+  }
+  style.card = ParseOptionalColor(options.card_color);
+  style.border = ParseOptionalColor(options.border_color);
+  style.text = ParseOptionalColor(options.text_color);
+  style.muted_text = ParseOptionalColor(options.muted_text_color);
+  style.accent = ParseOptionalColor(options.accent_color);
+  if (!options.brand_text.empty()) {
+    style.brand_text = ToWide(options.brand_text);
+  }
+  if (!options.eyebrow.empty()) {
+    style.eyebrow = ToWide(options.eyebrow);
+  }
+  if (!options.title.empty()) {
+    style.title = ToWide(options.title);
+  }
+  if (!options.message.empty()) {
+    style.message = ToWide(options.message);
+  }
+  if (!options.hint.empty()) {
+    style.hint = ToWide(options.hint);
+  }
+  return style;
+}
+
+KSMWebViewLoadingPalette ApplyLoadingStyle(
+    KSMWebViewLoadingPalette palette,
+    const KSMWebViewLoadingStyle &style
+) {
+  if (style.background) {
+    const COLORREF base = RGB(
+        style.background->R,
+        style.background->G,
+        style.background->B
+    );
+    palette.background_top = base;
+    palette.background_bottom = MixColor(
+        base,
+        ColorLuminance(base) < 128 ? RGB(0, 0, 0) : RGB(255, 255, 255),
+        10
+    );
+  }
+  if (style.card) {
+    palette.card = *style.card;
+  }
+  if (style.border) {
+    palette.border = *style.border;
+  }
+  if (style.text) {
+    palette.text = *style.text;
+  }
+  if (style.muted_text) {
+    palette.secondary_text = *style.muted_text;
+  }
+  if (style.accent) {
+    palette.accent = *style.accent;
+  }
+  return palette;
+}
+
 std::string WebErrorStatusLabel(COREWEBVIEW2_WEB_ERROR_STATUS status) {
   switch (status) {
   case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT:
@@ -749,7 +833,8 @@ public:
       RECT bounds,
       COREWEBVIEW2_COLOR background,
       bool visible,
-      const KSMWebViewErrorStyle &error_style = {}
+      const KSMWebViewErrorStyle &error_style = {},
+      const KSMWebViewLoadingStyle &loading_style = {}
   ) {
     Close();
     if (!parent || !EnsureWindowClass()) {
@@ -759,6 +844,7 @@ public:
     title_ = ParentWindowTitle(parent);
     visible_ = visible;
     error_style_ = error_style;
+    loading_style_ = loading_style;
     failure_ = false;
     error_message_.clear();
     log_path_.clear();
@@ -957,6 +1043,8 @@ private:
     DeleteFonts();
     font_dpi_ = dpi;
     title_font_ = CreateUiFont(17, FW_SEMIBOLD, dpi);
+    brand_font_ = CreateUiFont(19, FW_SEMIBOLD, dpi);
+    loading_title_font_ = CreateUiFont(27, FW_SEMIBOLD, dpi);
     status_font_ = CreateUiFont(12, FW_NORMAL, dpi);
     subtitle_font_ = CreateUiFont(10, FW_NORMAL, dpi);
   }
@@ -965,6 +1053,14 @@ private:
     if (title_font_) {
       DeleteObject(title_font_);
       title_font_ = nullptr;
+    }
+    if (brand_font_) {
+      DeleteObject(brand_font_);
+      brand_font_ = nullptr;
+    }
+    if (loading_title_font_) {
+      DeleteObject(loading_title_font_);
+      loading_title_font_ = nullptr;
     }
     if (status_font_) {
       DeleteObject(status_font_);
@@ -1331,6 +1427,370 @@ private:
     }
   }
 
+  void PaintAppIcon(
+      HDC dc,
+      int left,
+      int top,
+      int size,
+      const KSMWebViewLoadingPalette &palette,
+      UINT dpi,
+      const std::wstring &brand
+  ) {
+    const int radius = ScaleDip(15, dpi);
+    HBRUSH tile = CreateSolidBrush(
+        MixColor(palette.card, palette.background_top, 18)
+    );
+    HPEN border = CreatePen(PS_SOLID, 1, palette.border);
+    HGDIOBJ old_brush = SelectObject(dc, tile);
+    HGDIOBJ old_pen = SelectObject(dc, border);
+    RoundRect(dc, left, top, left + size, top + size, radius, radius);
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
+    DeleteObject(border);
+    DeleteObject(tile);
+
+    const int icon_size = ScaleDip(38, dpi);
+    HICON icon = static_cast<HICON>(LoadImageW(
+        GetModuleHandleW(nullptr),
+        MAKEINTRESOURCEW(101),
+        IMAGE_ICON,
+        icon_size,
+        icon_size,
+        LR_DEFAULTCOLOR
+    ));
+    if (icon) {
+      DrawIconEx(
+          dc,
+          left + (size - icon_size) / 2,
+          top + (size - icon_size) / 2,
+          icon,
+          icon_size,
+          icon_size,
+          0,
+          nullptr,
+          DI_NORMAL
+      );
+      DestroyIcon(icon);
+      return;
+    }
+    wchar_t letter = brand.empty() ? L'K' : brand.front();
+    if (letter >= L'a' && letter <= L'z') {
+      letter = static_cast<wchar_t>(letter - L'a' + L'A');
+    }
+    RECT rect{left, top, left + size, top + size};
+    DrawCenteredText(dc, brand_font_, palette.text, std::wstring(1, letter), rect);
+  }
+
+  void PaintProgress(
+      HDC dc,
+      int left,
+      int top,
+      int width,
+      int height,
+      const KSMWebViewLoadingPalette &palette,
+      UINT dpi
+  ) {
+    if (width <= 0) {
+      return;
+    }
+    const int radius = height;
+    HBRUSH track = CreateSolidBrush(palette.border);
+    HGDIOBJ old_brush = SelectObject(dc, track);
+    HGDIOBJ old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+    RoundRect(dc, left, top, left + width, top + height, radius, radius);
+    const int segment = (std::max)(ScaleDip(32, dpi), width / 4);
+    const double phase =
+        static_cast<double>(GetTickCount64() % 1900) / 1900.0;
+    const double eased = phase < 0.5
+        ? 2.0 * phase * phase
+        : 1.0 - std::pow(-2.0 * phase + 2.0, 2.0) / 2.0;
+    const int offset = static_cast<int>(std::lround((width - segment) * eased));
+    HBRUSH fill = CreateSolidBrush(palette.accent);
+    SelectObject(dc, fill);
+    RoundRect(
+        dc,
+        left + offset,
+        top,
+        left + offset + segment,
+        top + height,
+        radius,
+        radius
+    );
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
+    DeleteObject(fill);
+    DeleteObject(track);
+  }
+
+  void PaintModernLoading(
+      HDC dc,
+      const RECT &client,
+      const KSMWebViewLoadingPalette &palette,
+      UINT dpi
+  ) {
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+    const std::wstring brand =
+        loading_style_.brand_text.empty() ? title_ : loading_style_.brand_text;
+    const std::wstring eyebrow =
+        loading_style_.eyebrow.empty()
+            ? L"WEBVIEW2 RUNTIME"
+            : loading_style_.eyebrow;
+    const std::wstring title =
+        loading_style_.title.empty()
+            ? L"正在启动 " + title_
+            : loading_style_.title;
+    const std::wstring message =
+        loading_style_.message.empty()
+            ? L"WebView2 正在初始化"
+            : loading_style_.message;
+    const std::wstring hint =
+        loading_style_.hint.empty()
+            ? L"正在准备渲染引擎，首次启动可能需要几秒"
+            : loading_style_.hint;
+    const bool split =
+        width >= ScaleDip(640, dpi) && height >= ScaleDip(300, dpi);
+    if (split) {
+      const int rail = (std::min)(
+          ScaleDip(286, dpi),
+          (std::max)(
+              ScaleDip(216, dpi),
+              static_cast<int>(std::lround(width * 0.31))
+          )
+      );
+      RECT rail_rect{client.left, client.top, client.left + rail, client.bottom};
+      HBRUSH rail_brush = CreateSolidBrush(
+          MixColor(palette.card, palette.background_bottom, 28)
+      );
+      FillRect(dc, &rail_rect, rail_brush);
+      DeleteObject(rail_brush);
+      RECT rail_border{
+          client.left + rail - 1,
+          client.top,
+          client.left + rail,
+          client.bottom,
+      };
+      HBRUSH border_brush = CreateSolidBrush(palette.border);
+      FillRect(dc, &rail_border, border_brush);
+      DeleteObject(border_brush);
+      const int dot_step = ScaleDip(14, dpi);
+      const int dot_size = (std::max)(1, ScaleDip(1, dpi));
+      for (int y = client.bottom - ScaleDip(18, dpi);
+           y > client.bottom - ScaleDip(92, dpi);
+           y -= dot_step) {
+        for (int x = ScaleDip(24, dpi);
+             x < rail - ScaleDip(18, dpi);
+             x += dot_step) {
+          const COLORREF dot = MixColor(palette.border, palette.card, 20);
+          HBRUSH dot_brush = CreateSolidBrush(dot);
+          RECT pixel{x, y, x + dot_size + 1, y + dot_size + 1};
+          FillRect(dc, &pixel, dot_brush);
+          DeleteObject(dot_brush);
+        }
+      }
+      const int pad = ScaleDip(28, dpi);
+      const int tile = ScaleDip(64, dpi);
+      PaintAppIcon(
+          dc,
+          client.left + pad,
+          client.top + ScaleDip(32, dpi),
+          tile,
+          palette,
+          dpi,
+          brand
+      );
+      const int rail_text_width = rail - pad * 2;
+      const int brand_top = client.top + ScaleDip(32, dpi) + tile + ScaleDip(26, dpi);
+      RECT brand_rect{
+          client.left + pad,
+          brand_top,
+          client.left + pad + rail_text_width,
+          brand_top + ScaleDip(62, dpi),
+      };
+      DrawTextBlock(
+          dc,
+          brand_font_,
+          palette.text,
+          brand,
+          brand_rect,
+          DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS
+      );
+      RECT eyebrow_rect{
+          client.left + pad,
+          brand_top + ScaleDip(68, dpi),
+          client.left + pad + rail_text_width,
+          brand_top + ScaleDip(86, dpi),
+      };
+      DrawTextBlock(
+          dc,
+          subtitle_font_,
+          palette.secondary_text,
+          eyebrow,
+          eyebrow_rect,
+          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
+      );
+      RECT footer_rect{
+          client.left + pad,
+          client.bottom - ScaleDip(38, dpi),
+          client.left + rail - pad,
+          client.bottom - ScaleDip(20, dpi),
+      };
+      DrawTextBlock(
+          dc,
+          subtitle_font_,
+          MixColor(palette.secondary_text, palette.card, 22),
+          L"KASUMI RUNTIME · DESKTOP",
+          footer_rect,
+          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
+      );
+
+      const int content_pad = ScaleDip(54, dpi);
+      int content_left = client.left + rail + content_pad;
+      int content_right = client.right - content_pad;
+      if (content_right - content_left < ScaleDip(220, dpi)) {
+        content_left = client.left + rail + ScaleDip(26, dpi);
+        content_right = client.right - ScaleDip(26, dpi);
+      }
+      const int content_width = (std::max)(0, content_right - content_left);
+      const int block_height = ScaleDip(148, dpi);
+      int top = client.top + (std::max)(
+          ScaleDip(22, dpi),
+          (height - block_height) / 2
+      );
+      RECT title_rect{
+          content_left,
+          top,
+          content_right,
+          top + ScaleDip(42, dpi),
+      };
+      DrawTextBlock(
+          dc,
+          loading_title_font_,
+          palette.text,
+          title,
+          title_rect,
+          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
+      );
+      int cursor = top + ScaleDip(56, dpi);
+      RECT message_rect{
+          content_left,
+          cursor,
+          content_right,
+          cursor + ScaleDip(24, dpi),
+      };
+      DrawTextBlock(
+          dc,
+          status_font_,
+          palette.text,
+          message,
+          message_rect,
+          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
+      );
+      cursor += ScaleDip(38, dpi);
+      const int bar_width = (std::min)(ScaleDip(360, dpi), content_width);
+      const int bar_height = (std::max)(ScaleDip(4, dpi), 3);
+      PaintProgress(
+          dc,
+          content_left,
+          cursor,
+          bar_width,
+          bar_height,
+          palette,
+          dpi
+      );
+      cursor += ScaleDip(20, dpi);
+      RECT hint_rect{
+          content_left,
+          cursor,
+          content_right,
+          cursor + ScaleDip(20, dpi),
+      };
+      DrawTextBlock(
+          dc,
+          subtitle_font_,
+          palette.secondary_text,
+          hint,
+          hint_rect,
+          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
+      );
+      return;
+    }
+
+    const int icon_size = ScaleDip(44, dpi);
+    const int stack_height =
+        icon_size + ScaleDip(14, dpi) + ScaleDip(34, dpi) +
+        ScaleDip(10, dpi) + ScaleDip(22, dpi) + ScaleDip(16, dpi) +
+        ScaleDip(4, dpi) + ScaleDip(12, dpi) + ScaleDip(18, dpi);
+    const int center_x = client.left + width / 2;
+    int cursor = client.top + (std::max)(
+        ScaleDip(12, dpi),
+        (height - stack_height) / 2
+    );
+    PaintAppIcon(
+        dc,
+        center_x - icon_size / 2,
+        cursor,
+        icon_size,
+        palette,
+        dpi,
+        brand
+    );
+    cursor += icon_size + ScaleDip(14, dpi);
+    RECT title_rect{
+        client.left + ScaleDip(18, dpi),
+        cursor,
+        client.right - ScaleDip(18, dpi),
+        cursor + ScaleDip(34, dpi),
+    };
+    DrawCenteredText(dc, brand_font_, palette.text, title, title_rect);
+    cursor += ScaleDip(34, dpi) + ScaleDip(10, dpi);
+    RECT message_rect{
+        client.left + ScaleDip(18, dpi),
+        cursor,
+        client.right - ScaleDip(18, dpi),
+        cursor + ScaleDip(22, dpi),
+    };
+    DrawCenteredText(
+        dc,
+        status_font_,
+        palette.text,
+        message,
+        message_rect
+    );
+    cursor += ScaleDip(22, dpi) + ScaleDip(16, dpi);
+    const int bar_width = (std::min)(
+        ScaleDip(280, dpi),
+        (std::max)(ScaleDip(80, dpi), width - ScaleDip(72, dpi))
+    );
+    const int bar_height = (std::max)(ScaleDip(4, dpi), 3);
+    PaintProgress(
+        dc,
+        center_x - bar_width / 2,
+        cursor,
+        bar_width,
+        bar_height,
+        palette,
+        dpi
+    );
+    cursor += ScaleDip(4, dpi) + ScaleDip(12, dpi);
+    RECT hint_rect{
+        client.left + ScaleDip(18, dpi),
+        cursor,
+        client.right - ScaleDip(18, dpi),
+        cursor + ScaleDip(18, dpi),
+    };
+    DrawCenteredText(
+        dc,
+        subtitle_font_,
+        palette.secondary_text,
+        hint,
+        hint_rect
+    );
+  }
+
   void Paint(HDC target, const RECT &client) {
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
@@ -1351,6 +1811,7 @@ private:
     HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
     KSMWebViewLoadingPalette palette =
         LoadingPaletteFor(background_);
+    palette = ApplyLoadingStyle(palette, loading_style_);
     if (failure_) {
       palette = ApplyErrorStyle(palette, error_style_);
     }
@@ -1376,140 +1837,7 @@ private:
       DeleteDC(dc);
       return;
     }
-    const int margin = ScaleDip(kLoadingCardMarginDip, dpi);
-    const int card_width =
-        (std::min)(ScaleDip(kLoadingCardMaxWidthDip, dpi), width - margin * 2);
-    const int card_height =
-        (std::min)(ScaleDip(kLoadingCardMaxHeightDip, dpi), height - margin * 2);
-    const bool compact =
-        card_width < ScaleDip(kLoadingCompactWidthDip, dpi) ||
-        card_height < ScaleDip(kLoadingCompactHeightDip, dpi);
-
-    RECT content{
-        client.left + margin,
-        client.top + margin,
-        client.right - margin,
-        client.bottom - margin,
-    };
-    if (!compact) {
-      const int left = client.left + (width - card_width) / 2;
-      const int top = client.top + (height - card_height) / 2;
-      const int radius = ScaleDip(18, dpi);
-      HBRUSH shadow = CreateSolidBrush(palette.card_shadow);
-      HGDIOBJ old_brush = SelectObject(dc, shadow);
-      HGDIOBJ old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
-      RoundRect(
-          dc,
-          left + ScaleDip(2, dpi),
-          top + ScaleDip(4, dpi),
-          left + card_width + ScaleDip(2, dpi),
-          top + card_height + ScaleDip(4, dpi),
-          radius,
-          radius
-      );
-      HBRUSH card = CreateSolidBrush(palette.card);
-      HPEN border = CreatePen(PS_SOLID, 1, palette.border);
-      SelectObject(dc, card);
-      SelectObject(dc, border);
-      RoundRect(
-          dc,
-          left,
-          top,
-          left + card_width,
-          top + card_height,
-          radius,
-          radius
-      );
-      SelectObject(dc, old_pen);
-      SelectObject(dc, old_brush);
-      DeleteObject(border);
-      DeleteObject(card);
-      DeleteObject(shadow);
-      content = RECT{
-          left + ScaleDip(24, dpi),
-          top + ScaleDip(20, dpi),
-          left + card_width - ScaleDip(24, dpi),
-          top + card_height - ScaleDip(20, dpi),
-      };
-    }
-
-    const int content_height = content.bottom - content.top;
-    const int logo_size = ScaleDip(compact ? 24 : 34, dpi);
-    const int title_height = ScaleDip(compact ? 20 : 24, dpi);
-    const int status_height = ScaleDip(compact ? 18 : 22, dpi);
-    const int subtitle_height = ScaleDip(16, dpi);
-    const int gap_after_logo = ScaleDip(compact ? 7 : 11, dpi);
-    const int gap_after_title = ScaleDip(compact ? 5 : 9, dpi);
-    const int stack_height =
-        logo_size + gap_after_logo + title_height + gap_after_title +
-        status_height +
-        (compact ? 0 : gap_after_title + subtitle_height);
-    const int stack_top = content.top + (content_height - stack_height) / 2;
-    const int center_x = content.left + (content.right - content.left) / 2;
-
-    PaintLogo(
-        dc, center_x, stack_top, logo_size, palette, dpi
-    );
-
-    int cursor = stack_top + logo_size + gap_after_logo;
-    RECT title_rect{
-        content.left,
-        cursor,
-        content.right,
-        cursor + title_height,
-    };
-    DrawCenteredText(dc, title_font_, palette.text, title_, title_rect);
-    cursor += title_height + gap_after_title;
-
-    const std::wstring status = L"WebView2 正在初始化";
-    SIZE status_size{};
-    HGDIOBJ old_status_font = SelectObject(dc, status_font_);
-    GetTextExtentPoint32W(
-        dc,
-        status.c_str(),
-        static_cast<int>(status.size()),
-        &status_size
-    );
-    SelectObject(dc, old_status_font);
-    const int spinner_radius = ScaleDip(compact ? 8 : 9, dpi);
-    const int spinner_gap = ScaleDip(10, dpi);
-    const int row_width =
-        spinner_radius * 2 + spinner_gap + status_size.cx;
-    const int row_left = center_x - row_width / 2;
-    PaintSpinner(
-        dc,
-        row_left + spinner_radius,
-        cursor + status_height / 2,
-        spinner_radius,
-        palette,
-        dpi
-    );
-    RECT status_rect{
-        row_left + spinner_radius * 2 + spinner_gap,
-        cursor,
-        row_left + row_width,
-        cursor + status_height,
-    };
-    DrawCenteredText(
-        dc, status_font_, palette.secondary_text, status, status_rect
-    );
-    cursor += status_height + gap_after_title;
-
-    if (!compact) {
-      RECT subtitle_rect{
-          content.left,
-          cursor,
-          content.right,
-          cursor + subtitle_height,
-      };
-      DrawCenteredText(
-          dc,
-          subtitle_font_,
-          MixColor(palette.secondary_text, palette.card, 25),
-          L"正在准备渲染引擎，首次启动可能需要几秒",
-          subtitle_rect
-      );
-    }
+    PaintModernLoading(dc, client, palette, dpi);
 
     BitBlt(
         target,
@@ -1530,11 +1858,14 @@ private:
   HWND window_ = nullptr;
   COREWEBVIEW2_COLOR background_{255, 255, 255, 255};
   KSMWebViewErrorStyle error_style_;
+  KSMWebViewLoadingStyle loading_style_;
   std::wstring title_;
   std::wstring error_message_;
   std::wstring log_path_;
   UINT font_dpi_ = 0;
   HFONT title_font_ = nullptr;
+  HFONT brand_font_ = nullptr;
+  HFONT loading_title_font_ = nullptr;
   HFONT status_font_ = nullptr;
   HFONT subtitle_font_ = nullptr;
   bool visible_ = true;
@@ -1564,6 +1895,7 @@ struct KSMWebView2View::Impl
        std::function<void(const std::string &, const std::string &)>
            failure_reporter,
        KSMWebViewErrorStyle error_page_style,
+       KSMWebViewLoadingStyle loading_style,
        COREWEBVIEW2_COLOR default_background_color)
       : parent(parent),
         window_id_value(options.window_id != 0 ? options.window_id
@@ -1579,6 +1911,7 @@ struct KSMWebView2View::Impl
         window_registry(std::move(window_registry)),
         failure_reporter(std::move(failure_reporter)),
         error_page_style(std::move(error_page_style)),
+        loading_style(std::move(loading_style)),
         default_background_color(default_background_color),
         services(std::make_shared<KSMWindowsHostServices>(
             parent, this->allowed_origins, this->allowed_http_origins,
@@ -1651,7 +1984,8 @@ struct KSMWebView2View::Impl
             desired_bounds,
             default_background_color,
             visible,
-            error_page_style
+            error_page_style,
+            loading_style
         )) {
       loading_surface.reset();
     }
@@ -1671,7 +2005,8 @@ struct KSMWebView2View::Impl
               desired_bounds,
               default_background_color,
               visible,
-              error_page_style
+              error_page_style,
+              loading_style
           )) {
         failure_surface_.reset();
         return;
@@ -2524,6 +2859,7 @@ struct KSMWebView2View::Impl
   std::function<void(const std::string &, const std::string &)>
       failure_reporter;
   KSMWebViewErrorStyle error_page_style;
+  KSMWebViewLoadingStyle loading_style;
   COREWEBVIEW2_COLOR default_background_color{255, 255, 255, 255};
   std::unique_ptr<KSMWebViewLoadingSurface> loading_surface;
   std::unique_ptr<KSMWebViewLoadingSurface> failure_surface_;
@@ -2568,7 +2904,8 @@ struct KSMWebView2Host::Impl
        std::string background_color,
        KSMWebView2ErrorPageOptions error_page,
        std::vector<std::string> framework_plugins,
-       std::vector<std::string> required_app_plugins)
+       std::vector<std::string> required_app_plugins,
+       KSMWebView2LoadingOptions loading)
  : window(window), file_system(std::move(file_system)),
  allowed_origins(std::move(allowed_origins)),
  allowed_http_origins(std::move(allowed_http_origins)),
@@ -2584,7 +2921,8 @@ struct KSMWebView2Host::Impl
  required_app_plugins(std::move(required_app_plugins)),
  decorations(decorations),
  background_color(ParseBackgroundColor(background_color)),
- error_page_style_(BuildErrorStyle(error_page)) {
+ error_page_style_(BuildErrorStyle(error_page)),
+ loading_style_(BuildLoadingStyle(loading)) {
     window_registry_ = std::make_shared<KSMWindowRegistry>();
     SetWindowSubclass(window, &Impl::SubclassProc,
                       reinterpret_cast<UINT_PTR>(this),
@@ -2641,7 +2979,8 @@ struct KSMWebView2Host::Impl
               ParentClientBounds(window),
               background_color,
               true,
-              error_page_style_
+              error_page_style_,
+              loading_style_
           )) {
         startup_surface_.reset();
       }
@@ -2732,7 +3071,7 @@ struct KSMWebView2Host::Impl
                                             : options.allowed_permissions,
         decorations, framework_plugins, required_app_plugins,
         options, window_registry_, std::move(failure_reporter),
-        error_page_style_, background_color);
+        error_page_style_, loading_style_, background_color);
   }
 
   std::shared_ptr<KSMWebView2View> CreateView(
@@ -3077,7 +3416,8 @@ struct KSMWebView2Host::Impl
               ParentClientBounds(window),
               background_color,
               true,
-              error_page_style_
+              error_page_style_,
+              loading_style_
           )) {
         failure_surface_.reset();
         return;
@@ -3219,6 +3559,7 @@ struct KSMWebView2Host::Impl
   bool decorations = true;
   COREWEBVIEW2_COLOR background_color{255, 255, 255, 255};
   KSMWebViewErrorStyle error_page_style_;
+  KSMWebViewLoadingStyle loading_style_;
   bool should_create_default_view = false;
   ComPtr<ICoreWebView2Environment> environment;
   ComPtr<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>
@@ -3321,7 +3662,8 @@ KSMWebView2Host::KSMWebView2Host(
     std::string background_color,
     KSMWebView2ErrorPageOptions error_page,
     std::vector<std::string> framework_plugins,
-    std::vector<std::string> required_app_plugins)
+    std::vector<std::string> required_app_plugins,
+    KSMWebView2LoadingOptions loading)
     : impl_(std::make_shared<Impl>(
           window, std::move(file_system), std::move(allowed_external_origins),
           std::move(allowed_http_origins), std::move(web_root),
@@ -3331,7 +3673,7 @@ KSMWebView2Host::KSMWebView2Host(
           std::move(plugins), std::move(allowed_permissions),
           decorations, std::move(background_color),
           std::move(error_page), std::move(framework_plugins),
-          std::move(required_app_plugins))) {}
+          std::move(required_app_plugins), std::move(loading))) {}
 
 KSMWebView2Host::~KSMWebView2Host() = default;
 

@@ -117,6 +117,17 @@ export async function buildWindows(projectRoot, config, options = {}) {
     `-DKASUMI_ERROR_PAGE_ERROR_COLOR=${(config.errorPage?.errorColor ?? '').replace(/^#/, '')}`,
     `-DKASUMI_ERROR_PAGE_TITLE=${config.errorPage?.title ?? ''}`,
     `-DKASUMI_ERROR_PAGE_HINT=${config.errorPage?.hint ?? ''}`,
+    `-DKASUMI_LOADING_BACKGROUND_COLOR=${(config.loading?.backgroundColor ?? '').replace(/^#/, '')}`,
+    `-DKASUMI_LOADING_CARD_COLOR=${(config.loading?.cardColor ?? '').replace(/^#/, '')}`,
+    `-DKASUMI_LOADING_BORDER_COLOR=${(config.loading?.borderColor ?? '').replace(/^#/, '')}`,
+    `-DKASUMI_LOADING_TEXT_COLOR=${(config.loading?.textColor ?? '').replace(/^#/, '')}`,
+    `-DKASUMI_LOADING_MUTED_TEXT_COLOR=${(config.loading?.mutedTextColor ?? '').replace(/^#/, '')}`,
+    `-DKASUMI_LOADING_ACCENT_COLOR=${(config.loading?.accentColor ?? '').replace(/^#/, '')}`,
+    `-DKASUMI_LOADING_BRAND_TEXT=${config.loading?.brandText ?? ''}`,
+    `-DKASUMI_LOADING_EYEBROW=${config.loading?.eyebrow ?? ''}`,
+    `-DKASUMI_LOADING_TITLE=${config.loading?.title ?? ''}`,
+    `-DKASUMI_LOADING_MESSAGE=${config.loading?.message ?? ''}`,
+    `-DKASUMI_LOADING_HINT=${config.loading?.hint ?? ''}`,
     `-DKASUMI_EXTERNAL_WEB=${options.externalWeb ? 'ON' : 'OFF'}`,
     `-DKASUMI_BUNDLE_WEBVIEW2_LOADER=${options.bundleWebview2Loader ? 'ON' : 'OFF'}`
   ];

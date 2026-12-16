@@ -49,7 +49,9 @@ export function configuredConnectSources(config) {
   }
   return [
     ...(config.windows?.http?.allowedOrigins ?? []),
-    ...(config.android?.http?.allowedOrigins ?? [])
+    ...(config.windows?.http?.cspSources ?? []),
+    ...(config.android?.http?.allowedOrigins ?? []),
+    ...(config.android?.http?.cspSources ?? [])
   ];
 }
 
