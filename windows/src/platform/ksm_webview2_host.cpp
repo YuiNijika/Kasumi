@@ -46,6 +46,8 @@ using Microsoft::WRL::ComPtr;
 using Microsoft::WRL::Make;
 
 constexpr UINT kRunUiTaskMessage = WM_APP + 0x4B;
+constexpr UINT_PTR kHostRecoveryTimerId = 0x4B53;
+constexpr UINT kHostRecoveryIntervalMs = 30000;
 constexpr wchar_t kViewWindowClass[] = L"KasumiWebView2View";
 constexpr wchar_t kSecondaryWindowClass[] = L"KasumiSecondaryWindow";
 constexpr wchar_t kLoadingWindowClass[] = L"KasumiWebView2Loading";
@@ -2147,6 +2149,29 @@ struct KSMWebView2View::Impl
     }
 
     const std::weak_ptr<Impl> weak = weak_from_this();
+    webview->add_ProcessFailed(
+        Callback<ICoreWebView2ProcessFailedEventHandler>(
+            [weak](ICoreWebView2 *,
+                   ICoreWebView2ProcessFailedEventArgs *args) -> HRESULT {
+              const auto self = weak.lock();
+              if (!self || self->closed) {
+                return S_OK;
+              }
+              COREWEBVIEW2_PROCESS_FAILED_KIND kind =
+                  static_cast<COREWEBVIEW2_PROCESS_FAILED_KIND>(0);
+              if (args) {
+                args->get_ProcessFailedKind(&kind);
+              }
+              self->PostToUi([weak, kind] {
+                const auto current = weak.lock();
+                if (current && !current->closed) {
+                  current->RecoverFromProcessFailure(kind);
+                }
+              });
+              return S_OK;
+            })
+            .Get(),
+        &process_failed_token);
     webview->add_NavigationStarting(
         Callback<ICoreWebView2NavigationStartingEventHandler>(
             [weak](ICoreWebView2 *,
@@ -2575,6 +2600,7 @@ struct KSMWebView2View::Impl
     }
     if (controller) {
       controller->put_IsVisible(visible ? TRUE : FALSE);
+      controller->NotifyParentWindowPositionChanged();
     }
     return true;
   }
@@ -2605,6 +2631,105 @@ struct KSMWebView2View::Impl
 
   bool ReloadPage() {
     return !closed && webview && SUCCEEDED(webview->Reload());
+  }
+
+  void RefreshSurface() {
+    if (closed) {
+      return;
+    }
+    if (window && IsWindow(window) && visible) {
+      ShowWindow(window, SW_SHOWNA);
+    }
+    if (controller) {
+      controller->put_IsVisible(visible ? TRUE : FALSE);
+      controller->NotifyParentWindowPositionChanged();
+    }
+  }
+
+  void RecoverFromProcessFailure(COREWEBVIEW2_PROCESS_FAILED_KIND kind) {
+    if (closed || !window) {
+      return;
+    }
+    const std::uint64_t now = GetTickCount64();
+    if (now - last_recovery_ms < 15000) {
+      return;
+    }
+    last_recovery_ms = now;
+    AppendHostLog(
+        "WARN",
+        "WebView2 process failed, attempting recovery; kind=" +
+            std::to_string(static_cast<int>(kind))
+    );
+    CreateLoadingSurface();
+    bool reload_started = false;
+    if (webview) {
+      reload_started = SUCCEEDED(webview->Reload());
+    }
+    if (reload_started) {
+      return;
+    }
+    if (!environment) {
+      ShowViewFailureSurface(
+          L"WebView2 进程已退出且无法自动恢复，请重启应用。",
+          L""
+      );
+      return;
+    }
+    if (controller) {
+      controller->Close();
+      controller.Reset();
+    }
+    webview.Reset();
+    const std::weak_ptr<Impl> weak = weak_from_this();
+    controller_handler =
+        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+            [weak](HRESULT result,
+                   ICoreWebView2Controller *controller) -> HRESULT {
+              const auto self = weak.lock();
+              if (!self || self->closed) {
+                return S_OK;
+              }
+              if (FAILED(result) || controller == nullptr) {
+                self->ShowViewFailureSurface(
+                    L"WebView2 进程异常，自动恢复失败，请重启应用。",
+                    L""
+                );
+                return S_OK;
+              }
+              self->controller = controller;
+              self->controller->put_IsVisible(
+                  self->visible ? TRUE : FALSE
+              );
+              ComPtr<ICoreWebView2Controller2> controller2;
+              if (
+                  SUCCEEDED(controller->QueryInterface(
+                      IID_PPV_ARGS(&controller2))) &&
+                  controller2
+              ) {
+                const COREWEBVIEW2_COLOR color = self->transparent
+                    ? COREWEBVIEW2_COLOR{0, 0, 0, 0}
+                    : self->default_background_color;
+                controller2->put_DefaultBackgroundColor(color);
+              }
+              self->controller->get_CoreWebView2(&self->webview);
+              if (!self->webview) {
+                self->ShowViewFailureSurface(
+                    L"WebView2 重建失败，请重启应用。",
+                    L""
+                );
+                return S_OK;
+              }
+              self->ConfigureWebView();
+              self->NavigateToStartPage();
+              return S_OK;
+            });
+    if (FAILED(environment->CreateCoreWebView2Controller(
+            window, controller_handler.Get()))) {
+      ShowViewFailureSurface(
+          L"WebView2 进程异常，自动恢复失败，请重启应用。",
+          L""
+      );
+    }
   }
 
   void RunUiTasks() {
@@ -2729,6 +2854,9 @@ struct KSMWebView2View::Impl
     }
     if (local_file_token.value != 0) {
       webview->remove_WebResourceRequested(local_file_token);
+    }
+    if (process_failed_token.value != 0) {
+      webview->remove_ProcessFailed(process_failed_token);
     }
     if (!web_root.empty()) {
       ComPtr<ICoreWebView2_3> webview3;
@@ -2875,6 +3003,8 @@ struct KSMWebView2View::Impl
   EventRegistrationToken source_changed_token{};
   EventRegistrationToken local_file_token{};
   EventRegistrationToken web_resource_token{};
+  EventRegistrationToken process_failed_token{};
+  std::uint64_t last_recovery_ms = 0;
   COREWEBVIEW2_NAVIGATION_KIND pending_navigation_kind{
       COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT};
   std::mutex ui_mutex;
@@ -2952,6 +3082,7 @@ struct KSMWebView2Host::Impl
       return false;
     }
     ui_thread_id_ = GetCurrentThreadId();
+    SetTimer(window, kHostRecoveryTimerId, kHostRecoveryIntervalMs, nullptr);
     const std::weak_ptr<Impl> self = weak_from_this();
     window_registry_->SetCreator(
         [self](const std::string &route, const KSMWindowState &state)
@@ -3040,6 +3171,20 @@ struct KSMWebView2Host::Impl
       return false;
     }
     return true;
+  }
+
+  void RefreshSurfaces() {
+    if (closed) {
+      return;
+    }
+    for (const auto &entry : views) {
+      if (entry.second) {
+        entry.second->RefreshSurface();
+      }
+    }
+    if (default_view) {
+      default_view->RefreshSurface();
+    }
   }
 
   std::shared_ptr<KSMWebView2View::Impl> CreateViewState(
@@ -3456,6 +3601,9 @@ struct KSMWebView2Host::Impl
       return;
     }
     closed = true;
+    if (window) {
+      KillTimer(window, kHostRecoveryTimerId);
+    }
     std::vector<HWND> secondary_handles;
     for (const auto &[id, state] : secondary_windows_) {
       (void)id;
@@ -3523,6 +3671,16 @@ struct KSMWebView2Host::Impl
       self->LayoutFillViews();
     } else if (message == kRunUiTaskMessage) {
       self->RunHostUiTasks();
+    } else if (message == WM_TIMER && wparam == kHostRecoveryTimerId) {
+      self->RefreshSurfaces();
+      return 0;
+    } else if (
+        message == WM_POWERBROADCAST ||
+        message == WM_DISPLAYCHANGE ||
+        message == WM_SHOWWINDOW ||
+        (message == WM_ACTIVATE && LOWORD(wparam) != WA_INACTIVE)
+    ) {
+      self->RefreshSurfaces();
     } else if (message == WM_HOTKEY) {
       self->DispatchSystemMessage(
           message,
@@ -3603,6 +3761,8 @@ bool KSMWebView2View::FillParent() { return impl_->FillParentBounds(); }
 bool KSMWebView2View::SetVisible(bool visible) {
   return impl_->SetVisible(visible);
 }
+
+void KSMWebView2View::RefreshSurface() { impl_->RefreshSurface(); }
 
 void KSMWebView2View::PrepareParentResize(int width, int height) {
   impl_->PrepareParentResize(width, height);
