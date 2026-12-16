@@ -898,14 +898,14 @@ std::optional<KSMHttpResponse> KSMWindowsHostServices::HttpRequest(
         CookieHeader(cookies),
         request.cookie_header
     );
-    const auto headers_value = cookie_header
+    auto headers_value = cookie_header
         ? BuildRequestHeaders(
         request.headers,
         request.user_agent,
         request.referer,
         *cookie_header
     )
-        : std::nullopt;
+        : std::optional<std::wstring>(L"");
     if (!headers_value) {
         throw KSMHostException(
             "INVALID_ARGS",
@@ -1020,6 +1020,46 @@ std::optional<KSMHttpResponse> KSMWindowsHostServices::HttpRequest(
                 "IO_ERROR",
                 HttpErrorText("The HTTPS request")
             );
+        }
+        // 重定向响应里的 Set-Cookie 也必须吸收，否则登录回调后的 session Cookie 会丢失
+        for (std::size_t cookie_index = 0; ; ++cookie_index) {
+            const auto set_cookie = ExtractSetCookie(http_request, cookie_index);
+            if (!set_cookie || set_cookie->empty()) {
+                break;
+            }
+            auto cookie = ParseSetCookie(*set_cookie, current_url);
+            const auto existing = std::find_if(
+                cookies.begin(),
+                cookies.end(),
+                [&cookie](const KSMCookie& value) {
+                    return value.name == cookie.name &&
+                        value.domain == cookie.domain &&
+                        value.path == cookie.path;
+                }
+            );
+            if (existing != cookies.end()) {
+                *existing = std::move(cookie);
+            } else {
+                cookies.push_back(std::move(cookie));
+            }
+        }
+        if (const auto merged = MergeCookieHeaders(
+                CookieHeader(cookies),
+                request.cookie_header)) {
+            auto rebuilt = BuildRequestHeaders(
+                request.headers,
+                request.user_agent,
+                request.referer,
+                *merged
+            );
+            if (!rebuilt) {
+                CloseTransferHandles(state);
+                throw KSMHostException(
+                    "INVALID_ARGS",
+                    "The request headers are invalid."
+                );
+            }
+            headers_value = std::move(rebuilt);
         }
         DWORD redirect_status = 0;
         DWORD redirect_status_size = sizeof(redirect_status);
