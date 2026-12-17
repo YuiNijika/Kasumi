@@ -261,50 +261,107 @@ std::optional<std::string> QueryHeader(
     return utf8.empty() ? std::nullopt : std::optional<std::string>(utf8);
 }
 
-std::optional<std::string> ExtractSetCookie(
-    HINTERNET request,
-    std::size_t index
-) {
+std::vector<std::string> ExtractSetCookies(HINTERNET request) {
+    std::vector<std::string> result;
     DWORD size = 0;
     WinHttpQueryHeaders(
         request,
-        WINHTTP_QUERY_SET_COOKIE,
+        WINHTTP_QUERY_RAW_HEADERS_CRLF,
         WINHTTP_HEADER_NAME_BY_INDEX,
         nullptr,
         &size,
         WINHTTP_NO_HEADER_INDEX
     );
     if (size == 0) {
-        return std::nullopt;
+        return result;
     }
     std::wstring buffer(size / sizeof(wchar_t) + 1, L'\0');
-    DWORD header_index = static_cast<DWORD>(index);
     if (!WinHttpQueryHeaders(
             request,
-            WINHTTP_QUERY_SET_COOKIE,
+            WINHTTP_QUERY_RAW_HEADERS_CRLF,
             WINHTTP_HEADER_NAME_BY_INDEX,
             buffer.data(),
             &size,
-            &header_index
+            WINHTTP_NO_HEADER_INDEX
         )) {
-        return std::nullopt;
+        return result;
     }
-    return ToUtf8(std::wstring(buffer.data()));
+    const std::string raw = ToUtf8(std::wstring(buffer.data()));
+    std::size_t position = 0;
+    while (position < raw.size()) {
+        const std::size_t end =
+            raw.find("\r\n", position);
+        const std::string line = raw.substr(
+            position,
+            end == std::string::npos ? std::string::npos : end - position
+        );
+        const std::string lower = LowerAscii(line);
+        if (lower.starts_with("set-cookie:")) {
+            std::string value = line.substr(11);
+            while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) {
+                value.erase(value.begin());
+            }
+            if (!value.empty()) {
+                result.push_back(std::move(value));
+            }
+        }
+        if (end == std::string::npos) {
+            break;
+        }
+        position = end + 2;
+    }
+    return result;
 }
 
 KSMCookie ParseSetCookie(const std::string& value, const std::string& url) {
+    const auto trim = [](const std::string& input) {
+        const auto begin = input.find_first_not_of(" \t\r\n");
+        if (begin == std::string::npos) return std::string();
+        const auto finish = input.find_last_not_of(" \t\r\n");
+        return input.substr(begin, finish - begin + 1);
+    };
     const auto parsed = KSMUrlPolicy::ParseHttpUrl(url, true);
-    const std::string pair = value.substr(0, value.find(';'));
-    const auto separator = pair.find('=');
     KSMCookie cookie;
-    cookie.domain = parsed ? parsed->origin.host : "";
-    cookie.path = parsed ? parsed->path : "/";
-    if (separator != std::string::npos) {
-        cookie.name = pair.substr(0, separator);
-        cookie.value = pair.substr(separator + 1);
+    cookie.domain = parsed ? LowerAscii(parsed->origin.host) : "";
+    cookie.path = "/";
+    std::size_t start = 0;
+    bool first = true;
+    while (start <= value.size()) {
+        const std::size_t separator = value.find(';', start);
+        const std::string part = value.substr(
+            start,
+            separator == std::string::npos ? std::string::npos : separator - start
+        );
+        const std::string trimmed = trim(part);
+        if (first) {
+            first = false;
+            const auto equals = trimmed.find('=');
+            if (equals != std::string::npos) {
+                cookie.name = trimmed.substr(0, equals);
+                cookie.value = trimmed.substr(equals + 1);
+            }
+        } else {
+            const auto equals = trimmed.find('=');
+            if (equals != std::string::npos) {
+                const std::string key = LowerAscii(trimmed.substr(0, equals));
+                const std::string attr = trimmed.substr(equals + 1);
+                if (key == "domain" && !attr.empty()) {
+                    std::string domain = LowerAscii(attr);
+                    while (!domain.empty() && domain.front() == '.') {
+                        domain.erase(domain.begin());
+                    }
+                    if (!domain.empty()) cookie.domain = domain;
+                } else if (key == "path" && !attr.empty()) {
+                    cookie.path = attr;
+                }
+            }
+        }
+        if (separator == std::string::npos) break;
+        start = separator + 1;
     }
-    cookie.http_only = LowerAscii(value).find("httponly") != std::string::npos;
-    cookie.secure = LowerAscii(value).find("secure") != std::string::npos;
+    const std::string lower = LowerAscii(value);
+    cookie.http_only = lower.find("httponly") != std::string::npos;
+    cookie.secure = lower.find("secure") != std::string::npos;
     return cookie;
 }
 
@@ -1022,12 +1079,9 @@ std::optional<KSMHttpResponse> KSMWindowsHostServices::HttpRequest(
             );
         }
         // 重定向响应里的 Set-Cookie 也必须吸收，否则登录回调后的 session Cookie 会丢失
-        for (std::size_t cookie_index = 0; ; ++cookie_index) {
-            const auto set_cookie = ExtractSetCookie(http_request, cookie_index);
-            if (!set_cookie || set_cookie->empty()) {
-                break;
-            }
-            auto cookie = ParseSetCookie(*set_cookie, current_url);
+        for (const auto& set_cookie : ExtractSetCookies(http_request)) {
+            auto cookie = ParseSetCookie(set_cookie, current_url);
+            if (cookie.name.empty()) continue;
             const auto existing = std::find_if(
                 cookies.begin(),
                 cookies.end(),
@@ -1168,12 +1222,9 @@ std::optional<KSMHttpResponse> KSMWindowsHostServices::HttpRequest(
         &status_size,
         WINHTTP_NO_HEADER_INDEX
     );
-    for (std::size_t index = 0; ; ++index) {
-        const auto set_cookie = ExtractSetCookie(http_request, index);
-        if (!set_cookie || set_cookie->empty()) {
-            break;
-        }
-        auto cookie = ParseSetCookie(*set_cookie, current_url);
+    for (const auto& set_cookie : ExtractSetCookies(http_request)) {
+        auto cookie = ParseSetCookie(set_cookie, current_url);
+        if (cookie.name.empty()) continue;
         const auto existing = std::find_if(
             cookies.begin(),
             cookies.end(),
