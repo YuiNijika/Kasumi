@@ -934,7 +934,8 @@ std::optional<KSMHttpResponse> KSMWindowsHostServices::HttpRequest(
 ) {
     if (
         (request.jar_id && !IsHttpRequestUrlAllowed(request.url)) ||
-        (request.method != "GET" && request.method != "POST") ||
+        (request.method != "GET" && request.method != "POST" &&
+         request.method != "DELETE") ||
         !KSMUrlPolicy::ParseHttpUrl(request.url, true)
     ) {
         throw KSMHostException(
