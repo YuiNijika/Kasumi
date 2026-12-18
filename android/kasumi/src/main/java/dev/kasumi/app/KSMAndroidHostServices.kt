@@ -87,6 +87,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
@@ -1526,8 +1527,10 @@ class KSMAndroidHostServices(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
-        val id = "scope-${nextCapabilityId.getAndIncrement()}"
-        fileScopes[id] = FileScopeState(uri, emptyList())
+        val id = scopeIdFor(listOf(uri))
+        val state = FileScopeState(uri, emptyList())
+        fileScopes[id] = state
+        persistScope(id, state)
         return KSMFileScope(id, "app://scope/$id", emptyList())
     }
 
@@ -1572,8 +1575,10 @@ class KSMAndroidHostServices(
         uris.forEach {
             takePersistablePermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val id = "scope-${nextCapabilityId.getAndIncrement()}"
-        fileScopes[id] = FileScopeState(uris.first(), uris)
+        val id = scopeIdFor(uris)
+        val state = FileScopeState(uris.first(), uris)
+        fileScopes[id] = state
+        persistScope(id, state)
         val root = "app://scope/$id"
         return KSMFileScope(
             id,
@@ -1596,7 +1601,7 @@ class KSMAndroidHostServices(
             )
         }
         val id = path.removePrefix("app://scope/").substringBefore('/')
-        val scope = fileScopes[id] ?: return null
+        val scope = restoreScope(id) ?: return null
         if (scope.files.isNotEmpty()) {
             return scope.files.mapIndexed { index, uri ->
                 KSMWalkEntry(
@@ -1615,8 +1620,55 @@ class KSMAndroidHostServices(
     }
 
     override fun releaseScope(id: String): Boolean {
-        return fileScopes.remove(id) != null
+        val cached = fileScopes.remove(id) != null
+        val prefs = scopePreferences()
+        val stored = prefs.contains("$id.root")
+        if (stored) {
+            prefs.edit()
+                .remove("$id.root")
+                .remove("$id.files")
+                .apply()
+        }
+        return cached || stored
     }
+
+    private fun scopeIdFor(uris: List<Uri>): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(
+            uris.joinToString("\n") { it.toString() }
+                .toByteArray(Charsets.UTF_8)
+        )
+        return "scope-" + digest.take(12)
+            .joinToString("") { byte -> "%02x".format(byte) }
+    }
+
+    private fun persistScope(id: String, state: FileScopeState) {
+        scopePreferences().edit()
+            .putString("$id.root", state.root.toString())
+            .putString(
+                "$id.files",
+                state.files.joinToString("\n") { it.toString() }
+            )
+            .apply()
+    }
+
+    private fun restoreScope(id: String): FileScopeState? {
+        fileScopes[id]?.let { return it }
+        val prefs = scopePreferences()
+        val root = prefs.getString("$id.root", null) ?: return null
+        val files = prefs.getString("$id.files", "")
+            .orEmpty()
+            .split('\n')
+            .filter { it.isNotBlank() }
+            .map(Uri::parse)
+        val state = FileScopeState(Uri.parse(root), files)
+        fileScopes[id] = state
+        return state
+    }
+
+    private fun scopePreferences() = activity.getSharedPreferences(
+        "kasumi_host_scopes",
+        Context.MODE_PRIVATE
+    )
 
     override fun probeMedia(path: String): KSMMediaProbe? {
         val uri = resolveAudioUri(path) ?: return null
@@ -2435,7 +2487,7 @@ class KSMAndroidHostServices(
     private fun resolveScopeUri(path: String): Uri? {
         val remainder = path.removePrefix("app://scope/")
         val id = remainder.substringBefore('/')
-        val scope = fileScopes[id] ?: return null
+        val scope = restoreScope(id) ?: return null
         val relative = remainder.substringAfter('/', "")
         if (relative.isEmpty()) {
             return scope.root
