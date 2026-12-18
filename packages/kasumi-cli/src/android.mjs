@@ -1,4 +1,5 @@
-import { copyFile, mkdir, readdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
@@ -115,7 +116,7 @@ export async function packageAndroid(projectRoot, config) {
     `${config.packageName}-${config.version}-android.apk`
   );
 
-  const apksigner = await findApkSigner();
+  const apksigner = await findApkSigner(projectRoot);
   if (!apksigner) {
     throw new Error(
       'apksigner was not found. Set APKSIGNER or install the Android SDK build-tools.'
@@ -135,12 +136,20 @@ export async function runAndroidDevelopment(projectRoot, config, server) {
       `Development URL ${server.url} is not listed in android.webview.developmentEntries.`
     );
   }
-  const configuredAdb = process.env.ADB;
-  const adb = configuredAdb && await exists(configuredAdb)
-    ? configuredAdb
-    : findCommand('adb');
+  const adb = await findAndroidAdb(projectRoot);
   if (!adb) {
-    throw new Error('adb is required for Android development.');
+    throw new Error(
+      'adb is required for Android development. Install Android SDK platform-tools, add adb to PATH, or set ADB (ANDROID_HOME/ANDROID_SDK_ROOT are also checked).'
+    );
+  }
+  const devices = await runCapture(adb, ['devices'], adbEnvironment());
+  const connected = devices.output
+    .split(/\r?\n/)
+    .some((line) => /^\S+\s+device\b/.test(line.trim()));
+  if (!connected) {
+    throw new Error(
+      'No Android device or emulator is connected. Start an emulator or connect a device with USB debugging enabled, then run dev:android again.'
+    );
   }
   const apk = await buildAndroid(projectRoot, config);
   await run(adb, ['reverse', 'tcp:5173', 'tcp:5173'], {
@@ -193,6 +202,76 @@ export async function runAndroidDevelopment(projectRoot, config, server) {
   }).catch(() => {});
 }
 
+export async function findAndroidAdb(projectRoot) {
+  const configured = process.env.ADB;
+  if (configured && await exists(configured)) {
+    return configured;
+  }
+  const fromPath = findCommand('adb');
+  if (fromPath) {
+    return fromPath;
+  }
+  const executable = process.platform === 'win32' ? 'adb.exe' : 'adb';
+  for (const root of await androidSdkRoots(projectRoot)) {
+    const candidate = path.join(root, 'platform-tools', executable);
+    if (await exists(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+async function androidSdkRoots(projectRoot) {
+  const candidates = [
+    process.env.ANDROID_HOME,
+    process.env.ANDROID_SDK_ROOT,
+    await readLocalSdkDir(projectRoot),
+    process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, 'Android', 'Sdk')
+      : undefined,
+    path.join(homedir(), 'Android', 'Sdk'),
+    path.join(homedir(), 'Library', 'Android', 'sdk')
+  ];
+  const roots = [];
+  for (const candidate of candidates) {
+    if (!candidate) {
+      continue;
+    }
+    const normalized = path.resolve(candidate);
+    if (!roots.includes(normalized) && await exists(normalized)) {
+      roots.push(normalized);
+    }
+  }
+  return roots;
+}
+
+async function readLocalSdkDir(projectRoot) {
+  if (!projectRoot) {
+    return undefined;
+  }
+  try {
+    const text = await readFile(
+      path.join(projectRoot, 'android', 'local.properties'),
+      'utf8'
+    );
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.startsWith('sdk.dir=')) {
+        continue;
+      }
+      const raw = line.slice('sdk.dir='.length).trim();
+      if (!raw) {
+        continue;
+      }
+      return raw
+        .replace(/\\:/g, ':')
+        .replace(/\\\\/g, '\\');
+    }
+  } catch {
+    // Android local.properties is optional.
+  }
+  return undefined;
+}
+
 export async function findGradle(projectRoot) {
   const configured = process.env.GRADLE;
   if (configured) {
@@ -217,13 +296,12 @@ export async function findGradle(projectRoot) {
   return { command: gradle, prefix: [] };
 }
 
-export async function findApkSigner() {
+export async function findApkSigner(projectRoot) {
   const configured = process.env.APKSIGNER;
   if (configured && await exists(configured)) {
     return configured;
   }
-  const roots = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT]
-    .filter(Boolean);
+  const roots = await androidSdkRoots(projectRoot);
   const executable = process.platform === 'win32'
     ? 'apksigner.bat'
     : 'apksigner';

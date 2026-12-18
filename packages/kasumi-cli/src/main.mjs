@@ -6,6 +6,7 @@ import { parseArgs } from './args.mjs';
 import { readConfig } from './config.mjs';
 import {
   buildAndroid,
+  findAndroidAdb,
   findGradle,
   packageAndroid,
   runAndroidDevelopment
@@ -350,7 +351,7 @@ export async function collectDoctorChecks(projectRoot, config) {
       Boolean(gradle)
     )
   );
-  const adb = findCommand('adb') ?? (await findAndroidAdb());
+  const adb = await findAndroidAdb(projectRoot);
   checks.push(check('adb', adb ?? 'not found', Boolean(adb)));
   const toolchain = await findVcpkgToolchain();
   checks.push(
@@ -396,20 +397,6 @@ async function doctor(projectRoot, config) {
 
 function check(label, value, ok) {
   return { label, value, ok };
-}
-
-async function findAndroidAdb() {
-  const executable = process.platform === 'win32' ? 'adb.exe' : 'adb';
-  const roots = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT].filter(
-    Boolean
-  );
-  for (const root of roots) {
-    const candidate = path.join(root, 'platform-tools', executable);
-    if (await exists(candidate)) {
-      return candidate;
-    }
-  }
-  return undefined;
 }
 
 async function findProjectRoot(start) {
