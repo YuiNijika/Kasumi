@@ -335,6 +335,13 @@ class KSMWebViewHost(
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(
+                consoleMessage: android.webkit.ConsoleMessage
+            ): Boolean {
+                KSMDevtoolsConsole.record(consoleMessage)
+                return super.onConsoleMessage(consoleMessage)
+            }
+
             override fun onCreateWindow(
                 view: WebView,
                 isDialog: Boolean,

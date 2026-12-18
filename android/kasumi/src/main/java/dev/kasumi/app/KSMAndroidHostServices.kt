@@ -73,6 +73,7 @@ import dev.kasumi.app.bridge.KSMSqlQueryResult
 import dev.kasumi.app.bridge.KSMSqliteDriver
 import dev.kasumi.app.bridge.KSMVirtualPath
 import dev.kasumi.app.bridge.KSMUpdateCheckResult
+import dev.kasumi.app.bridge.KSMDevtoolsConsole
 import dev.kasumi.app.bridge.KSMWebViewRuntime
 import dev.kasumi.app.internal.KSMVersionMetadata
 import dev.kasumi.app.media.KSMAudioEqualizerProcessor
@@ -954,6 +955,7 @@ class KSMAndroidHostServices(
     }
 
     fun shutdown() {
+        KSMDevtoolsConsole.dismiss()
         cancelAllDownloads()
         activeTransfers.values.forEach(::cancelTransfer)
         activeDownloads.clear()
@@ -1767,6 +1769,7 @@ class KSMAndroidHostServices(
     override fun openDevtools(enabled: Boolean): Boolean {
         activity.runOnUiThread {
             KSMWebViewRuntime.setDebuggingEnabled(enabled)
+            KSMDevtoolsConsole.setVisible(activity, enabled)
         }
         return true
     }

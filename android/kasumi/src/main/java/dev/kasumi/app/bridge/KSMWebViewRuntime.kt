@@ -79,6 +79,7 @@ object KSMWebViewRuntime {
             )
         }
         setDebuggingEnabled(debug)
+        KSMDevtoolsConsole.attach(webView)
     }
 
     fun setDebuggingEnabled(enabled: Boolean) {
@@ -117,6 +118,7 @@ object KSMWebViewRuntime {
     }
 
     fun destroy(webView: WebView) {
+        KSMDevtoolsConsole.detach(webView)
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.stopLoading()
         webView.clearHistory()
