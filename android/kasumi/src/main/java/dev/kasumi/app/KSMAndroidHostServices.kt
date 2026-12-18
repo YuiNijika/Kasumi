@@ -13,7 +13,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.graphics.Rect
@@ -1163,9 +1162,26 @@ class KSMAndroidHostServices(
                 val headers = listOf(KSMHttpHeader("content-type", contentType))
                 val stagedPath = "app://tmp/http-${System.nanoTime()}.bin"
                 val target = fileSystem?.resolveWritableFile(stagedPath)
-                val body = ByteArrayOutputStream()
-                var total = 0L
-                var stagedOutput: OutputStream? = null
+                val staging = KSMHttpStagingBuffer(
+                    MAX_INLINE_RESPONSE_BYTES
+                ) {
+                    val file = target ?: throw KSMHostException(
+                        "NOT_SUPPORTED",
+                        "Large HTTP responses require a writable sandbox."
+                    )
+                    val parent = file.parentFile
+                        ?: throw KSMHostException(
+                            "IO_ERROR",
+                            "The response directory is invalid."
+                        )
+                    if (!parent.exists() && !parent.mkdirs()) {
+                        throw KSMHostException(
+                            "IO_ERROR",
+                            "The response directory could not be created."
+                        )
+                    }
+                    file.outputStream()
+                }
                 val buffer = ByteArray(8192)
                 val input = if (status in 200..299) {
                     connection.inputStream
@@ -1188,47 +1204,22 @@ class KSMAndroidHostServices(
                             if (read < 0) {
                                 break
                             }
-                            total += read
-                            if (total > MAX_HTTP_RESPONSE_BYTES) {
+                            if (
+                                staging.totalBytes + read >
+                                MAX_HTTP_RESPONSE_BYTES
+                            ) {
                                 throw KSMHostException(
                                     "RESOURCE_LIMIT",
                                     "The response exceeds the maximum size."
                                 )
                             }
-                            if (
-                                body.size() + read <=
-                                MAX_INLINE_RESPONSE_BYTES
-                            ) {
-                                body.write(buffer, 0, read)
-                            } else {
-                                if (stagedOutput == null) {
-                                    val file = target ?: throw KSMHostException(
-                                        "NOT_SUPPORTED",
-                                        "Large HTTP responses require a writable sandbox."
-                                    )
-                                    val parent = file.parentFile
-                                        ?: throw KSMHostException(
-                                            "IO_ERROR",
-                                            "The response directory is invalid."
-                                        )
-                                    if (!parent.exists() && !parent.mkdirs()) {
-                                        throw KSMHostException(
-                                            "IO_ERROR",
-                                            "The response directory could not be created."
-                                        )
-                                    }
-                                    stagedOutput = file.outputStream()
-                                    stagedOutput?.write(body.toByteArray())
-                                    body.reset()
-                                }
-                                stagedOutput?.write(buffer, 0, read)
-                            }
+                            staging.append(buffer, read)
                         }
                     }
                 } finally {
-                    stagedOutput?.close()
+                    staging.close()
                 }
-                val staged = if (stagedOutput != null) {
+                val staged = if (staging.isStaged) {
                     stagedPath
                 } else {
                     null
@@ -1236,13 +1227,9 @@ class KSMAndroidHostServices(
                 return KSMHttpResponse(
                     status,
                     headers,
-                    if (total <= MAX_INLINE_RESPONSE_BYTES) {
-                        body.toString(Charsets.UTF_8.name())
-                    } else {
-                        ""
-                    },
+                    staging.inlineText(),
                     staged,
-                    total
+                    staging.totalBytes
                 )
             } catch (error: IOException) {
                 if (isRequestCancelled(requestId, transfer)) {
@@ -1788,14 +1775,25 @@ class KSMAndroidHostServices(
         val manager = activity.getSystemService(AudioManager::class.java)
             ?: return null
         val devices = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        return devices.map { device ->
-            KSMAudioDevice(
-                id = device.id.toString(),
-                name = device.productName?.toString()
-                    ?.takeIf { it.isNotBlank() }
-                    ?: device.type.toString(),
-                defaultDevice = device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        return buildList {
+            add(
+                KSMAudioDevice(
+                    id = "default",
+                    name = "系统默认输出",
+                    defaultDevice = true
+                )
             )
+            devices.forEach { device ->
+                add(
+                    KSMAudioDevice(
+                        id = device.id.toString(),
+                        name = device.productName?.toString()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: device.type.toString(),
+                        defaultDevice = false
+                    )
+                )
+            }
         }
     }
 

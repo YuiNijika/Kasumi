@@ -3247,12 +3247,53 @@ bool KSMWindowsHostServices::DispatchSystemMessage(
 
 std::optional<std::vector<KSMAudioDevice>>
 KSMWindowsHostServices::AudioDevices() const {
-    return std::nullopt;
+    std::vector<KSMAudioDevice> devices;
+    devices.push_back(KSMAudioDevice{"default", "系统默认输出", true});
+    const UINT count = waveOutGetNumDevs();
+    for (UINT index = 0; index < count; ++index) {
+        WAVEOUTCAPSW caps{};
+        if (waveOutGetDevCapsW(
+                static_cast<UINT_PTR>(index),
+                &caps,
+                sizeof(caps)
+            ) != MMSYSERR_NOERROR) {
+            continue;
+        }
+        std::string name = ToUtf8(std::wstring(caps.szPname));
+        if (name.empty()) {
+            name = "输出设备 " + std::to_string(index + 1);
+        }
+        devices.push_back(KSMAudioDevice{
+            "waveout-" + std::to_string(index),
+            name,
+            false
+        });
+    }
+    return devices;
 }
 
 bool KSMWindowsHostServices::SetAudioDevice(const std::string& id) {
-    (void)id;
-    return false;
+    if (id.empty()) {
+        return false;
+    }
+    const auto devices = AudioDevices();
+    if (!devices) {
+        return false;
+    }
+    const bool known = std::any_of(
+        devices->begin(),
+        devices->end(),
+        [&id](const KSMAudioDevice& device) {
+            return device.id == id;
+        }
+    );
+    if (!known) {
+        return false;
+    }
+    // MCI 播放始终跟随系统默认输出，这里只记录偏好供状态查询回显
+    std::lock_guard lock(audio_mutex_);
+    audio_device_id_ = id;
+    return true;
 }
 
 bool KSMWindowsHostServices::SetExclusiveAudioOutput(bool exclusive) {
@@ -3401,6 +3442,8 @@ std::optional<KSMAudioState> KSMWindowsHostServices::GetAudioState() const {
     state.duration_ms = audio_duration_ms_;
     state.volume = audio_volume_;
     state.speed = audio_speed_;
+    state.output_mode = "shared";
+    state.device_id = audio_device_id_;
     state.source = audio_source_.empty()
         ? std::nullopt
         : std::optional<std::string>(audio_source_);
