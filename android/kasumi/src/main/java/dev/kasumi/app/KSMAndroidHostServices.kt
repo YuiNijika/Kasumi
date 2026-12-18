@@ -11,6 +11,7 @@ import android.content.ClipboardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -35,7 +36,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import dev.kasumi.app.bridge.KSMDirectoryEntry
 import dev.kasumi.app.bridge.KSMCookie
@@ -44,6 +48,7 @@ import dev.kasumi.app.bridge.KSMAudioDevice
 import dev.kasumi.app.bridge.KSMAudioProbe
 import dev.kasumi.app.bridge.KSMAudioState
 import dev.kasumi.app.bridge.KSMFileScope
+import dev.kasumi.app.bridge.KSMHttpCookies
 import dev.kasumi.app.bridge.KSMHttpHeader
 import dev.kasumi.app.bridge.KSMHttpRequestSpec
 import dev.kasumi.app.bridge.KSMHttpResponse
@@ -68,8 +73,10 @@ import dev.kasumi.app.bridge.KSMSqlExecuteResult
 import dev.kasumi.app.bridge.KSMSqlQueryResult
 import dev.kasumi.app.bridge.KSMSqliteDriver
 import dev.kasumi.app.bridge.KSMVirtualPath
+import dev.kasumi.app.bridge.KSMUpdateCheckResult
 import dev.kasumi.app.bridge.KSMWebViewRuntime
 import dev.kasumi.app.internal.KSMVersionMetadata
+import dev.kasumi.app.media.KSMAudioEqualizerProcessor
 import dev.kasumi.app.media.KSMMediaSessionRegistry
 import dev.kasumi.app.media.KSMMediaSessionService
 import java.io.ByteArrayOutputStream
@@ -113,9 +120,19 @@ class KSMAndroidHostServices(
         private const val DOWNLOAD_IO_TIMEOUT_MS = 15000
         private const val DOWNLOAD_TOTAL_TIMEOUT_MS = 120000L
         private const val MAX_DOWNLOAD_BYTES = 100L * 1024L * 1024L
+        private const val MAX_PICKED_READ_BYTES = 32L * 1024L * 1024L
+        private const val MAX_PICKED_WRITE_BYTES = 256L * 1024L * 1024L
         private const val MAX_REDIRECTS = 5
         private const val MAX_INLINE_RESPONSE_BYTES = 60 * 1024
         private const val MAX_HTTP_RESPONSE_BYTES = 100L * 1024L * 1024L
+        private val BLOCKED_REQUEST_HEADERS = setOf(
+            "cookie",
+            "host",
+            "proxy-authorization",
+            "set-cookie",
+            "user-agent",
+            "referer"
+        )
         private val nextNotificationId = AtomicInteger(1)
         private val nextPickedId = AtomicInteger(1)
     }
@@ -183,7 +200,26 @@ class KSMAndroidHostServices(
             isDaemon = true
         }
     }
-    private val audioPlayer: ExoPlayer = ExoPlayer.Builder(activity)
+    private val audioEqualizer = KSMAudioEqualizerProcessor()
+    private val audioRenderersFactory = object : DefaultRenderersFactory(activity) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean
+        ): AudioSink {
+            return DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(
+                    enableAudioTrackPlaybackParams
+                )
+                .setAudioProcessors(arrayOf(audioEqualizer))
+                .build()
+        }
+    }
+    private val audioPlayer: ExoPlayer = ExoPlayer.Builder(
+        activity,
+        audioRenderersFactory
+    )
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -359,6 +395,50 @@ class KSMAndroidHostServices(
         return try {
             activity.contentResolver.openOutputStream(uri, "wt")?.use { output ->
                 output.write(content.toByteArray(Charsets.UTF_8))
+                output.flush()
+                true
+            } ?: false
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    override fun readPickedBytes(path: String): ByteArray? {
+        val uri = resolvePicked(path) ?: return null
+        return try {
+            activity.contentResolver.openInputStream(uri)?.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) {
+                        break
+                    }
+                    total += read
+                    if (total > MAX_PICKED_READ_BYTES) {
+                        return null
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            }
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    override fun writePickedBytes(
+        path: String,
+        bytes: ByteArray
+    ): Boolean {
+        if (bytes.size.toLong() > MAX_PICKED_WRITE_BYTES) {
+            return false
+        }
+        val uri = resolvePicked(path) ?: return false
+        return try {
+            activity.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                output.write(bytes)
                 output.flush()
                 true
             } ?: false
@@ -929,19 +1009,56 @@ class KSMAndroidHostServices(
     override fun httpRequest(
         request: KSMHttpRequestSpec,
         requestId: String?
+    ): KSMHttpResponse? = executeHttpRequest(request, requestId, null)
+
+    private fun executeHttpRequest(
+        request: KSMHttpRequestSpec,
+        requestId: String?,
+        transfer: TransferState?
     ): KSMHttpResponse? {
-        val initial = KSMHttpPolicy.parseHttpUrl(request.url, httpsOnly = true)
-            ?: throw KSMHostException("INVALID_ARGS", "url must use HTTPS.")
+        if (request.jarId != null && !isHttpRequestUrlAllowed(request.url)) {
+            throw KSMHostException(
+                "PERMISSION_DENIED",
+                "The request origin is not allowlisted."
+            )
+        }
         if (
-            request.method != "GET" && request.method != "POST" ||
-            request.body.toByteArray(Charsets.UTF_8).size > MAX_INLINE_RESPONSE_BYTES
+            request.method != "GET" &&
+            request.method != "POST" &&
+            request.method != "DELETE"
         ) {
             throw KSMHostException(
                 "PERMISSION_DENIED",
-                "The request is not allowed."
+                "The request method is not allowed."
+            )
+        }
+        val initial = KSMHttpPolicy.parseHttpUrl(request.url, httpsOnly = true)
+            ?: throw KSMHostException("INVALID_ARGS", "url must use HTTPS.")
+        if (!KSMHttpPolicy.isPublicHost(initial.host)) {
+            throw KSMHostException(
+                "PERMISSION_DENIED",
+                "The request host is not a public network address."
             )
         }
         val jarId = request.jarId
+        val jar = jarId?.let {
+            cookieJars.getOrPut(it) { mutableListOf() }
+        }
+        val cookies = mutableListOf<KSMCookie>()
+        if (jar != null) {
+            synchronized(jar) { cookies.addAll(jar) }
+        }
+        val explicitCookie = request.cookieHeader
+        if (
+            explicitCookie != null &&
+            (explicitCookie.contains('\r') || explicitCookie.contains('\n'))
+        ) {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "The request headers are invalid."
+            )
+        }
+        validateRequestHeaders(request)
         var current = initial
         var redirects = 0
         val deadline = System.nanoTime() +
@@ -950,7 +1067,7 @@ class KSMAndroidHostServices(
             if (System.nanoTime() >= deadline) {
                 throw KSMHostException("TIMEOUT", "The request timed out.")
             }
-            if (requestId?.let(::isRequestCancelled) == true) {
+            if (isRequestCancelled(requestId, transfer)) {
                 throw KSMHostException("CANCELLED", "The request was cancelled.")
             }
             if (
@@ -970,73 +1087,57 @@ class KSMAndroidHostServices(
                     "IO_ERROR",
                     "The HTTPS connection failed."
                 )
+            transfer?.connection?.set(connection)
             connection.instanceFollowRedirects = false
+            connection.useCaches = false
             connection.connectTimeout = DOWNLOAD_IO_TIMEOUT_MS
             connection.readTimeout = DOWNLOAD_IO_TIMEOUT_MS
             connection.requestMethod = request.method
             connection.doInput = true
-            if (request.method == "POST") {
+            val hasBody = request.body.isNotEmpty() &&
+                request.method != "GET"
+            if (hasBody) {
                 connection.doOutput = true
             }
-            fun validateHeader(value: String) {
-                if (value.contains('\r') || value.contains('\n')) {
-                    throw KSMHostException(
-                        "INVALID_ARGS",
-                        "The request headers are invalid."
-                    )
-                }
-            }
-            request.userAgent?.let {
-                validateHeader(it)
-                connection.setRequestProperty("User-Agent", it)
-            }
-            request.referer?.let {
-                validateHeader(it)
-                connection.setRequestProperty("Referer", it)
-            }
-            val blockedHeaders = setOf(
-                "cookie",
-                "host",
-                "proxy-authorization",
-                "set-cookie",
-                "user-agent",
-                "referer"
-            )
-            request.headers.forEach {
-                validateHeader(it.value)
-                if (it.name.lowercase(Locale.ROOT) in blockedHeaders) {
-                    throw KSMHostException(
-                        "PERMISSION_DENIED",
-                        "The header is controlled by the host."
-                    )
-                }
-                connection.setRequestProperty(it.name, it.value)
-            }
-            val jar = jarId?.let {
-                cookieJars.getOrPut(it) { mutableListOf() }
-            }
-            val jarCookie = jar?.let {
-                synchronized(it) {
-                    it.joinToString("; ") { cookie ->
-                        "${cookie.name}=${cookie.value}"
-                    }
-                }
-            } ?: ""
-            val explicitCookie = request.cookieHeader.orEmpty()
-            validateHeader(explicitCookie)
-            val cookieHeader = listOf(jarCookie, explicitCookie)
-                .filter { it.isNotEmpty() }
-                .joinToString("; ")
-            if (cookieHeader.isNotEmpty()) {
-                connection.setRequestProperty("Cookie", cookieHeader)
-            }
             try {
-                if (request.method == "POST") {
+                request.userAgent?.let {
+                    connection.setRequestProperty("User-Agent", it)
+                }
+                request.referer?.let {
+                    connection.setRequestProperty("Referer", it)
+                }
+                request.headers.forEach {
+                    connection.setRequestProperty(it.name, it.value)
+                }
+                val cookieHeader = KSMHttpCookies.requestHeader(
+                    cookies,
+                    explicitCookie
+                ) ?: throw KSMHostException(
+                    "INVALID_ARGS",
+                    "The request headers are invalid."
+                )
+                if (cookieHeader.isNotEmpty()) {
+                    connection.setRequestProperty("Cookie", cookieHeader)
+                }
+                if (hasBody) {
                     BufferedOutputStream(connection.outputStream).use { output ->
                         output.write(request.body.toByteArray(Charsets.UTF_8))
                     }
                 }
                 val status = connection.responseCode
+                val incoming = extractSetCookieHeaders(connection)
+                    .mapNotNull { value ->
+                        KSMHttpCookies.parseSetCookie(value, current.toString())
+                    }
+                if (incoming.isNotEmpty()) {
+                    KSMHttpCookies.mergeCookies(cookies, incoming)
+                    if (jar != null) {
+                        synchronized(jar) {
+                            jar.clear()
+                            jar.addAll(cookies)
+                        }
+                    }
+                }
                 if (status in 300..399) {
                     if (redirects >= MAX_REDIRECTS) {
                         throw KSMHostException(
@@ -1057,39 +1158,6 @@ class KSMAndroidHostServices(
                     redirects += 1
                     continue
                 }
-                if (jar != null) {
-                    connection.headerFields.forEach { (name, values) ->
-                        if (name?.lowercase(Locale.ROOT) == "set-cookie") {
-                            values.forEach { value ->
-                                val pair = value.substringBefore(';')
-                                val separator = pair.indexOf('=')
-                                if (separator > 0) {
-                                    val cookie = KSMCookie(
-                                        pair.substring(0, separator),
-                                        pair.substring(separator + 1),
-                                        current.host,
-                                        current.path.ifEmpty { "/" },
-                                        value.contains(
-                                            "secure",
-                                            ignoreCase = true
-                                        ),
-                                        value.contains(
-                                            "httponly",
-                                            ignoreCase = true
-                                        )
-                                    )
-                                    synchronized(jar) {
-                                        jar.removeAll {
-                                            it.name == cookie.name &&
-                                                it.domain == cookie.domain
-                                        }
-                                        jar.add(cookie)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
                 val contentType = connection.contentType.orEmpty()
                 val headers = listOf(KSMHttpHeader("content-type", contentType))
                 val stagedPath = "app://tmp/http-${System.nanoTime()}.bin"
@@ -1107,7 +1175,7 @@ class KSMAndroidHostServices(
                     input?.use { source ->
                         while (true) {
                             if (
-                                requestId?.let(::isRequestCancelled) == true ||
+                                isRequestCancelled(requestId, transfer) ||
                                 System.nanoTime() >= deadline
                             ) {
                                 throw KSMHostException(
@@ -1176,7 +1244,7 @@ class KSMAndroidHostServices(
                     total
                 )
             } catch (error: IOException) {
-                if (requestId?.let(::isRequestCancelled) == true) {
+                if (isRequestCancelled(requestId, transfer)) {
                     throw KSMHostException(
                         "CANCELLED",
                         "The request was cancelled."
@@ -1187,9 +1255,64 @@ class KSMAndroidHostServices(
                     error.message ?: "The request failed."
                 )
             } finally {
+                transfer?.connection?.compareAndSet(connection, null)
                 connection.disconnect()
             }
         }
+    }
+
+    private fun validateRequestHeaders(request: KSMHttpRequestSpec) {
+        fun validate(value: String) {
+            if (value.contains('\r') || value.contains('\n')) {
+                throw KSMHostException(
+                    "INVALID_ARGS",
+                    "The request headers are invalid."
+                )
+            }
+        }
+        request.userAgent?.let(::validate)
+        request.referer?.let(::validate)
+        request.headers.forEach { header ->
+            if (header.name.isEmpty()) {
+                throw KSMHostException(
+                    "INVALID_ARGS",
+                    "The request headers are invalid."
+                )
+            }
+            validate(header.name)
+            validate(header.value)
+            if (header.name.lowercase(Locale.ROOT) in BLOCKED_REQUEST_HEADERS) {
+                throw KSMHostException(
+                    "PERMISSION_DENIED",
+                    "The header is controlled by the host."
+                )
+            }
+        }
+    }
+
+    private fun extractSetCookieHeaders(
+        connection: HttpsURLConnection
+    ): List<String> {
+        val fields = connection.headerFields ?: return emptyList()
+        val values = mutableListOf<String>()
+        for ((name, entries) in fields) {
+            if (name != null && name.equals("Set-Cookie", ignoreCase = true)) {
+                entries?.forEach { value ->
+                    if (value.isNotBlank()) {
+                        values.add(value)
+                    }
+                }
+            }
+        }
+        return values
+    }
+
+    private fun isRequestCancelled(
+        requestId: String?,
+        transfer: TransferState?
+    ): Boolean {
+        return transfer?.cancelled?.get() == true ||
+            (requestId != null && isRequestCancelled(requestId))
     }
 
     override fun startHttpTransfer(
@@ -1199,9 +1322,16 @@ class KSMAndroidHostServices(
         val transferId = "transfer-${nextCapabilityId.getAndIncrement()}"
         val state = TransferState()
         activeTransfers[transferId] = state
+        eventDispatcher(
+            "http.transfer.progress",
+            org.json.JSONObject()
+                .put("transferId", transferId)
+                .put("bytes", 0)
+                .toString()
+        )
         capabilityExecutor.execute {
             try {
-                val response = httpRequest(
+                val response = executeHttpRequest(
                     KSMHttpRequestSpec(
                         request.url,
                         request.method,
@@ -1212,7 +1342,8 @@ class KSMAndroidHostServices(
                         request.referer,
                         cookieHeader = request.cookieHeader
                     ),
-                    requestId
+                    requestId,
+                    state
                 ) ?: throw KSMHostException(
                     "NOT_SUPPORTED",
                     "The transfer is not implemented on this host."
@@ -1223,13 +1354,84 @@ class KSMAndroidHostServices(
                         "The transfer was cancelled."
                     )
                 }
+                val fs = fileSystem ?: throw KSMHostException(
+                    "NOT_SUPPORTED",
+                    "The transfer file system is not configured."
+                )
+                val target = fs.resolveWritableFile(request.path)
+                    ?: throw KSMHostException(
+                        "PERMISSION_DENIED",
+                        "The transfer target is outside the writable sandbox."
+                    )
+                if (target.isDirectory) {
+                    throw KSMHostException(
+                        "INVALID_ARGS",
+                        "The transfer target must name a file."
+                    )
+                }
+                if (target.exists() && !request.overwrite) {
+                    throw KSMHostException(
+                        "IO_ERROR",
+                        "The transfer target already exists."
+                    )
+                }
+                val parent = target.parentFile ?: throw KSMHostException(
+                    "IO_ERROR",
+                    "The transfer target directory is invalid."
+                )
+                if (!parent.exists() && !parent.mkdirs()) {
+                    throw KSMHostException(
+                        "IO_ERROR",
+                        "The transfer target directory could not be created."
+                    )
+                }
+                val written = try {
+                    val staged = response.file
+                    if (staged != null) {
+                        val source = fs.resolveReadableFile(staged)
+                            ?: throw KSMHostException(
+                                "IO_ERROR",
+                                "The transfer response file is unavailable."
+                            )
+                        source.inputStream().use { input ->
+                            target.outputStream().use { output ->
+                                input.copyTo(output)
+                                output.flush()
+                            }
+                        }
+                        fs.remove(staged)
+                        true
+                    } else {
+                        target.writeBytes(
+                            response.body.toByteArray(Charsets.UTF_8)
+                        )
+                        true
+                    }
+                } catch (error: IOException) {
+                    if (state.cancelled.get()) {
+                        throw KSMHostException(
+                            "CANCELLED",
+                            "The transfer was cancelled."
+                        )
+                    }
+                    throw KSMHostException(
+                        "IO_ERROR",
+                        error.message ?: "The transfer target could not be written."
+                    )
+                }
+                if (!written) {
+                    throw KSMHostException(
+                        "IO_ERROR",
+                        "The transfer target could not be written."
+                    )
+                }
                 eventDispatcher(
                     "http.transfer.completed",
                     org.json.JSONObject()
                         .put("transferId", transferId)
                         .put("status", response.status)
                         .put("bytes", response.bytes)
-                        .put("file", response.file.orEmpty())
+                        .put("file", request.path)
                         .toString()
                 )
             } catch (error: Exception) {
@@ -1450,10 +1652,15 @@ class KSMAndroidHostServices(
     }
 
     override fun detectExternalTool(name: String): KSMExternalTool? {
-        return if (name != "ffmpeg") {
-            KSMExternalTool("", "", false)
+        if (name.isEmpty()) {
+            return KSMExternalTool("", "", false)
+        }
+        val configured = externalTools[name] ?: return KSMExternalTool("", "", false)
+        val file = File(configured)
+        return if (file.isFile && file.canExecute()) {
+            KSMExternalTool(file.absolutePath, "", true)
         } else {
-            null
+            KSMExternalTool("", "", false)
         }
     }
 
@@ -1468,6 +1675,40 @@ class KSMAndroidHostServices(
     }
 
     override fun pickExternalTool(name: String): String? = null
+
+    override fun isPrimaryInstance(): Boolean = true
+
+    override fun focusMainWindow(): Boolean {
+        return try {
+            activity.runOnUiThread {
+                val intent = Intent(activity, activity.javaClass).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                }
+                try {
+                    activity.startActivity(intent)
+                } catch (_: RuntimeException) {
+                    activity.window.decorView.requestFocus()
+                }
+            }
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    override fun checkUpdate(): KSMUpdateCheckResult {
+        return KSMUpdateCheckResult()
+    }
+
+    override fun downloadUpdate(version: String): Boolean {
+        if (version.isEmpty()) {
+            return false
+        }
+        return false
+    }
 
     override fun configureTray(config: KSMTrayConfig): Boolean = false
 
@@ -1527,7 +1768,15 @@ class KSMAndroidHostServices(
         return true
     }
     override fun setExclusiveAudioOutput(exclusive: Boolean): Boolean = false
-    override fun setAudioEqualizer(gains: List<Double>): Boolean = false
+    override fun setAudioEqualizer(gains: List<Double>): Boolean {
+        if (!audioEqualizer.setGains(gains)) {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "gains are invalid."
+            )
+        }
+        return true
+    }
     override fun setAudioSpeed(speed: Double): Boolean {
         if (!speed.isFinite() || speed < 0.25 || speed > 4.0) {
             throw KSMHostException(
@@ -1849,13 +2098,19 @@ class KSMAndroidHostServices(
     }
 
     override fun operatingSystemInfo(): KSMOperatingSystemInfo {
+        val devMode = try {
+            (activity.applicationInfo.flags and
+                ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        } catch (_: RuntimeException) {
+            false
+        }
         return KSMOperatingSystemInfo(
             platform = "android",
             architecture = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown",
             version = Build.VERSION.RELEASE ?: "unknown",
             locale = language(),
             timezone = TimeZone.getDefault().id,
-            devMode = true
+            devMode = devMode
         )
     }
 

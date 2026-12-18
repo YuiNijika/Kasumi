@@ -3,6 +3,11 @@ package dev.kasumi.app.bridge
 import dev.kasumi.app.internal.KSMVersionMetadata
 import java.util.Locale
 
+data class KSMUpdateCheckResult(
+    val available: Boolean = false,
+    val version: String? = null
+)
+
 data class KSMOperatingSystemInfo(
     val platform: String,
     val architecture: String,
@@ -154,9 +159,13 @@ interface KSMHostServices {
     fun showMessage(title: String, message: String): Boolean
     fun confirm(title: String, message: String): Boolean
     fun openFile(filters: List<String>): String?
+    fun pickFilePath(filters: List<String>): String? = null
+    fun pickFolderPath(): String? = null
     fun saveFile(suggestedName: String): String?
     fun readPickedText(path: String): String?
     fun writePickedText(path: String, content: String): Boolean
+    fun readPickedBytes(path: String): ByteArray? = null
+    fun writePickedBytes(path: String, bytes: ByteArray): Boolean = false
     fun pickedExists(path: String): Boolean
     fun pickedStat(path: String): KSMFileMetadata? = null
     fun removePicked(path: String): Boolean
@@ -215,7 +224,11 @@ interface KSMHostServices {
     fun openExternal(url: String): Boolean = false
     fun openPath(path: String): Boolean = false
     fun showInFolder(path: String): Boolean = false
+    fun isPrimaryInstance(): Boolean = true
+    fun focusMainWindow(): Boolean = false
     fun configureTray(config: KSMTrayConfig): Boolean = false
+    fun checkUpdate(): KSMUpdateCheckResult = KSMUpdateCheckResult()
+    fun downloadUpdate(version: String): Boolean = false
     fun installUpdate(
         packagePath: String,
         expectedHash: String,

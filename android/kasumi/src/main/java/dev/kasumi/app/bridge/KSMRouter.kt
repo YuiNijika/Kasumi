@@ -323,11 +323,17 @@ class KSMRouter(
                     }
                     "app.singleInstance.state" -> successResponse(
                         id,
-                        JSONObject().put("primary", true)
+                        JSONObject().put(
+                            "primary",
+                            hostServices?.isPrimaryInstance() ?: true
+                        )
                     )
                     "app.singleInstance.focus" -> successResponse(
                         id,
-                        JSONObject().put("focused", true)
+                        JSONObject().put(
+                            "focused",
+                            hostServices?.focusMainWindow() ?: false
+                        )
                     )
                     "tray.show", "tray.hide", "globalShortcut.register",
                     "globalShortcut.unregister" -> errorResponse(
@@ -335,17 +341,34 @@ class KSMRouter(
                         "NOT_SUPPORTED",
                         "The command is not supported on this platform."
                     )
-                    "updater.check" -> successResponse(
-                        id,
-                        JSONObject()
-                            .put("available", false)
-                            .put("version", JSONObject.NULL)
-                    )
-                    "updater.download" -> errorResponse(
-                        id,
-                        "NOT_SUPPORTED",
-                        "The updater is not implemented on this host."
-                    )
+                    "updater.check" -> {
+                        val result = hostServices?.checkUpdate()
+                            ?: KSMUpdateCheckResult()
+                        successResponse(
+                            id,
+                            JSONObject()
+                                .put("available", result.available)
+                                .put("version", result.version ?: JSONObject.NULL)
+                        )
+                    }
+                    "updater.download" -> {
+                        val version = args.opt("version")
+                        if (version !is String || version.isEmpty()) {
+                            errorResponse(
+                                id,
+                                "INVALID_ARGS",
+                                "version is required."
+                            )
+                        } else {
+                            successResponse(
+                                id,
+                                JSONObject().put(
+                                    "downloaded",
+                                    hostServices?.downloadUpdate(version) ?: false
+                                )
+                            )
+                        }
+                    }
                     "event.subscribe" -> {
                         val event = args.opt("event")
                         if (event !is String || event.isEmpty()) {
