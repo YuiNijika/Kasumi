@@ -2527,13 +2527,13 @@ void TestFramelessWindowInteraction() {
     const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
     if (
         !GetWindowRect(window, &bounds) ||
-        (style & WS_THICKFRAME) == 0 ||
-        (style & WS_CAPTION) != 0
+        (style & WS_CAPTION) != WS_CAPTION ||
+        (style & WS_THICKFRAME) == 0
     ) {
         PostMessageW(window, WM_CLOSE, 0, 0);
         ui_thread.join();
         throw std::runtime_error(
-            "The frameless window did not expose resize capabilities."
+            "The frameless window did not preserve native frame styles."
         );
     }
     if (SendMessageW(window, WM_ERASEBKGND, 0, 0) != 1) {
@@ -2789,11 +2789,11 @@ void TestNonResizableFramelessWindow() {
     }
 
     const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
-    if ((style & WS_THICKFRAME) != 0 || (style & WS_CAPTION) != 0) {
+    if ((style & WS_CAPTION) != WS_CAPTION || (style & WS_THICKFRAME) != 0) {
         PostMessageW(window, WM_CLOSE, 0, 0);
         ui_thread.join();
         throw std::runtime_error(
-            "The non-resizable frameless window still exposes a frame."
+            "The non-resizable frameless window has invalid frame styles."
         );
     }
     RECT bounds{};

@@ -780,9 +780,7 @@ bool IsFullscreenWindow(HWND window) {
     if (!GetMonitorInfoW(monitor, &info)) {
         return false;
     }
-    const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
-    const bool has_caption = (style & WS_CAPTION) == WS_CAPTION;
-    return !has_caption &&
+    return KSMWindowFrame::IsFrameless(window) &&
         window_rect.left <= info.rcMonitor.left &&
         window_rect.top <= info.rcMonitor.top &&
         window_rect.right >= info.rcMonitor.right &&
@@ -872,6 +870,38 @@ void KSMWindowsHostServices::SetUiThreadRunner(
 ) {
     std::lock_guard lock(capability_mutex_);
     ui_thread_runner_ = std::move(runner);
+}
+
+bool KSMWindowsHostServices::RunOnWindowUiThread(
+    const std::function<void()>& task
+) {
+    if (!window_ || !task) {
+        return false;
+    }
+    if (
+        GetCurrentThreadId() ==
+        GetWindowThreadProcessId(window_, nullptr)
+    ) {
+        task();
+        return true;
+    }
+    std::function<bool(std::function<void()>)> runner;
+    {
+        std::lock_guard lock(capability_mutex_);
+        runner = ui_thread_runner_;
+    }
+    bool executed = false;
+    if (runner) {
+        if (!runner([&task, &executed] {
+                task();
+                executed = true;
+            })) {
+            return false;
+        }
+        return executed;
+    }
+    task();
+    return true;
 }
 
 void KSMWindowsHostServices::SetEventDispatcher(
@@ -2309,24 +2339,27 @@ bool KSMWindowsHostServices::MinimizeWindow() {
     if (!window_) {
         return false;
     }
-    ShowWindow(window_, SW_MINIMIZE);
-    return true;
+    return RunOnWindowUiThread([this] {
+        ShowWindow(window_, SW_MINIMIZE);
+    });
 }
 
 bool KSMWindowsHostServices::MaximizeWindow() {
     if (!window_) {
         return false;
     }
-    ShowWindow(window_, SW_MAXIMIZE);
-    return true;
+    return RunOnWindowUiThread([this] {
+        ShowWindow(window_, SW_MAXIMIZE);
+    });
 }
 
 bool KSMWindowsHostServices::RestoreWindow() {
     if (!window_) {
         return false;
     }
-    ShowWindow(window_, SW_RESTORE);
-    return true;
+    return RunOnWindowUiThread([this] {
+        ShowWindow(window_, SW_RESTORE);
+    });
 }
 
 bool KSMWindowsHostServices::CloseWindow() {
@@ -2957,10 +2990,16 @@ bool KSMWindowsHostServices::FocusMainWindow() {
     if (!window_) {
         return false;
     }
-    if (IsIconic(window_)) {
-        ShowWindow(window_, SW_RESTORE);
+    bool focused = false;
+    if (!RunOnWindowUiThread([this, &focused] {
+            if (IsIconic(window_)) {
+                ShowWindow(window_, SW_RESTORE);
+            }
+            focused = SetForegroundWindow(window_) != FALSE;
+        })) {
+        return false;
     }
-    return SetForegroundWindow(window_) != FALSE;
+    return focused;
 }
 
 bool KSMWindowsHostServices::ConfigureTray(const KSMTrayConfig& config) {
@@ -3527,6 +3566,15 @@ bool KSMWindowsHostServices::ShowWindowById(
     if (!target) {
         return false;
     }
+    static constexpr wchar_t kDesiredVisibleProperty[] =
+        L"KSM.DesiredVisible";
+    SetPropW(
+        target,
+        kDesiredVisibleProperty,
+        reinterpret_cast<HANDLE>(
+            static_cast<std::intptr_t>(visible ? 1 : 2)
+        )
+    );
     return ShowWindow(target, visible ? SW_SHOW : SW_HIDE) != FALSE;
 }
 
@@ -3722,7 +3770,7 @@ std::optional<KSMWindowState> KSMWindowsHostServices::GetWindowState(
     state.width = rect.right - rect.left;
     state.height = rect.bottom - rect.top;
     state.resizable = (GetWindowLongW(target, GWL_STYLE) & WS_THICKFRAME) != 0;
-    state.decorations = (GetWindowLongW(target, GWL_STYLE) & WS_CAPTION) != 0;
+    state.decorations = !KSMWindowFrame::IsFrameless(target);
     state.skip_taskbar = (style & WS_EX_TOOLWINDOW) != 0;
     return state;
 }

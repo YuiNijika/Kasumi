@@ -411,8 +411,10 @@ bool StartResizeFromRawInput(HWND window) {
 
 void ApplyFramelessStyle(HWND window, bool resizable) {
   LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
-  style &= ~static_cast<LONG_PTR>(WS_CAPTION);
-  style |= WS_SYSMENU | WS_MINIMIZEBOX;
+  // Keep the native caption/frame styles so DWM still treats the window as a
+  // standard top-level window and plays minimize/maximize/restore/close
+  // animations. The visible frame is removed by WM_NCCALCSIZE instead.
+  style |= WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
   if (resizable) {
     style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
   } else {
@@ -762,6 +764,19 @@ LRESULT CALLBACK KSMWindowFrame::SubclassProc(
         RECT window_rect{};
         if (GetWindowRect(window, &window_rect)) {
           params->rgrc[0] = window_rect;
+        }
+      }
+      return 0;
+    }
+    if (wparam == FALSE) {
+      auto *client_rect = reinterpret_cast<RECT *>(lparam);
+      if (client_rect && IsWindowMaximized(window)) {
+        MONITORINFO monitor_info{};
+        monitor_info.cbSize = sizeof(monitor_info);
+        const HMONITOR monitor =
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        if (GetMonitorInfoW(monitor, &monitor_info)) {
+          *client_rect = monitor_info.rcWork;
         }
       }
       return 0;
