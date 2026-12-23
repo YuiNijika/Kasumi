@@ -32,8 +32,10 @@
 | `src/platform/ksm_win32_resource_provider.h` | 从 Win32 `RCDATA` 读取页面、样式和脚本 |
 | `src/platform/ksm_webview_host.h` | 共享命令线程池、单 timer scheduler、超时、取消、单响应和事件投递 |
 | `src/platform/ksm_window_frame.h` | 无标题栏窗口样式、缩放边框、最小/最大尺寸和工作区处理 |
+| `src/platform/ksm_crash_handler.h` | 未处理异常捕获、崩溃日志、调用栈开关与原生崩溃对话框 |
 | `src/platform/ksm_webview2_host.h` | 共享 WebView2 Environment、窗口级会话、多个独立 WebView 视图和 UI 线程回投 |
 | `tests/contract_runner.cpp` | Windows 契约、安全策略和生命周期测试 |
+| `tests/crash_handler_test.cpp` | 崩溃日志、调用栈开关、`std::terminate` 与退出码端到端测试 |
 | `examples/win32-host/` | 独立 Win32 + WebView2 示例工程 |
 
 Windows 当前实现 **47/47 个适用命令**。`device.getInfo` 是 Android 专属命令，
@@ -43,8 +45,8 @@ Windows 返回 `NOT_SUPPORTED`。
 
 Windows 示例从仓库根目录 `kasumi.config.json` 读取 `windows.packageName`、
 `windows.version`、`windows.commands`、`windows.permissions`，以及可选的
-`windows.decorations`、`windows.window`、`windows.errorPage`、
-`windows.shell.allowedOrigins`、`windows.http.allowedOrigins` 和
+`windows.decorations`、`windows.window`、`windows.errorPage`、`windows.loading`、
+`windows.crash`、`windows.shell.allowedOrigins`、`windows.http.allowedOrigins` 和
 `windows.resources`：
 
 ```json
@@ -152,6 +154,55 @@ Windows 示例从仓库根目录 `kasumi.config.json` 读取 `windows.packageNam
 `KASUMI_ERROR_PAGE_TEXT_COLOR`、`KASUMI_ERROR_PAGE_MUTED_TEXT_COLOR`、
 `KASUMI_ERROR_PAGE_ACCENT_COLOR`、`KASUMI_ERROR_PAGE_ERROR_COLOR`、
 `KASUMI_ERROR_PAGE_TITLE` 与 `KASUMI_ERROR_PAGE_HINT`。
+
+### 崩溃处理
+
+宿主入口在 `wWinMain` 最前面调用 `KSMCrashHandler::Install()`，捕获未处理的 SEH
+异常、未捕获的 C++ 异常（`std::terminate`）与 `abort()`。崩溃时把报告追加写入
+`%LOCALAPPDATA%\Kasumi\Logs\<executable-name>.log`（UTF-16，与 WebView2 日志同一文件；
+目录不可写时回退到 `%TEMP%\Kasumi-crash-<pid>.log`），随后弹出原生对话框显示异常代码、
+异常位置、调用栈状态与日志路径，并在用户确认后以异常代码作为退出码结束进程。
+
+`windows.crash` 控制行为：
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `enabled` | `true` | 是否安装崩溃处理器 |
+| `dialog` | `true` | 崩溃时是否弹出原生对话框 |
+| `stackTrace` | `true` | 崩溃日志是否输出寄存器、调用栈与已加载模块；设为 `false` 时只写异常摘要 |
+
+```json
+{
+  "windows": {
+    "crash": {
+      "enabled": true,
+      "dialog": true,
+      "stackTrace": false
+    }
+  }
+}
+```
+
+`stackTrace` 开启时，日志包含异常记录与访问违例读写地址、x64 寄存器、调用栈和模块列表。
+调用栈通过 `dbghelp` 解析；EXE 同目录存在 PDB 时会输出符号名与源码行号，否则至少输出
+模块名与偏移（例如 `MusicStorm.exe+0x1A2B`）。硬件异常（访问违例、除零、非法指令）由
+SEH 过滤器处理以保留异常记录和故障上下文，不注册 CRT `SIGSEGV`/`SIGFPE`/`SIGILL`
+处理器；`SIGABRT` 单独捕获以覆盖 `abort()` 与断言失败。
+
+```cpp
+#include <kasumi/platform/ksm_crash_handler.h>
+
+KSMCrashHandlerOptions options;
+options.application_name = L"My App";
+options.application_version = L"1.0.0";
+options.dialog = true;
+options.stack_trace = false;
+KSMCrashHandler::Install(options);
+```
+
+直接使用 CMake 时对应布尔缓存变量是 `KASUMI_CRASH_ENABLED`、`KASUMI_CRASH_DIALOG` 与
+`KASUMI_CRASH_STACK_TRACE`（`ON`/`OFF`）。`--smoke-test` 会自动关闭崩溃对话框，避免
+自动化测试挂起。`KSMCrashHandler::Uninstall()` 可恢复安装前的处理器。
 
 ### 应用图标
 
@@ -652,6 +703,7 @@ python cli/ksm.py test --platform windows --target example
 | 测试 | 位置 | 覆盖内容 |
 | --- | --- | --- |
 | `kasumi_contract` | SDK 构建目录 | 路由、fail-closed 权限、origin、symlink containment、重复请求 ID、picker `BUSY`、SQL 限额与取消、Store 并发和根入口 |
+| `kasumi_crash_handler` | SDK 构建目录 | 访问违例写入崩溃日志、调用栈/模块开关、`std::terminate` 报告与进程退出码 |
 | `kasumi_win32_example_smoke` | 示例构建目录 | 隐藏启动示例、加载页面、执行 `ping` 并退出 |
 | `kasumi_win32_example_multi_view_smoke` | 示例构建目录 | 同一窗口创建两个 View、独立身份与边界、两个页面分别完成命令写入、关闭单个 View 后其余实例继续运行 |
 
@@ -699,3 +751,7 @@ EXE/DLL 执行 `signtool verify /pa /all`。普通 CI 可以构建未签名产�
 11. SQL 返回 `RESOURCE_LIMIT`：减少结果列、行数或分页查询；连接额度需关闭旧连接后释放。
 12. SQL 一直等待：确认请求 ID 未重复、取消令牌已透传，并检查 SQLite progress handler
     或 ODBC `SQLCancel` 是否执行。
+13. 崩溃后没有对话框或日志：检查 `windows.crash.enabled` 与 `windows.crash.dialog`，
+    确认 `%LOCALAPPDATA%\Kasumi\Logs\<executable-name>.log` 可写，并确认入口已调用
+    `KSMCrashHandler::Install()`；调用栈为空时检查 `windows.crash.stackTrace` 与 PDB 是否
+    与 EXE 同目录。

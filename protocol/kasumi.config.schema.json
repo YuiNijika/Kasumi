@@ -583,6 +583,28 @@
             }
           }
         },
+        "crash": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Capture native crashes on Windows, append a crash report to the log, and show a crash dialog.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Install the native crash handler at startup."
+            },
+            "dialog": {
+              "type": "boolean",
+              "default": true,
+              "description": "Show a native crash dialog with the exception summary and log path."
+            },
+            "stackTrace": {
+              "type": "boolean",
+              "default": true,
+              "description": "Include registers, call stack and loaded modules in the crash log. Set to false to keep the crash log minimal."
+            }
+          }
+        },
         "tray": {
           "type": "object",
           "additionalProperties": false,

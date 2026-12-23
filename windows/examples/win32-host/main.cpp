@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <kasumi/commands/ksm_filesystem.h>
+#include <kasumi/platform/ksm_crash_handler.h>
 #include <kasumi/platform/ksm_window_frame.h>
 #include <kasumi/platform/ksm_webview2_host.h>
 #include <kasumi/platform/ksm_win32_resource_provider.h>
@@ -301,6 +302,24 @@ KSMWebView2LoadingOptions ConfiguredLoadingOptions() {
   return options;
 }
 
+KSMCrashHandlerOptions ConfiguredCrashOptions() {
+  KSMCrashHandlerOptions options;
+#if defined(KASUMI_CRASH_ENABLED)
+  options.enabled = KASUMI_CRASH_ENABLED != 0;
+#endif
+#if defined(KASUMI_CRASH_DIALOG)
+  options.dialog = KASUMI_CRASH_DIALOG != 0;
+#endif
+#if defined(KASUMI_CRASH_STACK_TRACE)
+  options.stack_trace = KASUMI_CRASH_STACK_TRACE != 0;
+#endif
+  options.application_name = L"Kasumi Host Lab";
+#if defined(KASUMI_APP_VERSION)
+  options.application_version = ToWide(KASUMI_APP_VERSION);
+#endif
+  return options;
+}
+
 int ConfiguredWindowWidth() {
 #if defined(KASUMI_WINDOW_WIDTH)
   return KASUMI_WINDOW_WIDTH > 0 ? KASUMI_WINDOW_WIDTH : 1080;
@@ -481,6 +500,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
   const bool multi_view = HasCommandLineFlag(L"--multi-view");
   const bool multi_view_smoke = HasCommandLineFlag(L"--multi-view-smoke");
   const bool smoke_test = single_view_smoke || multi_view_smoke;
+  KSMCrashHandlerOptions crash_options = ConfiguredCrashOptions();
+  if (smoke_test) {
+    crash_options.dialog = false;
+  }
+  KSMCrashHandler::Install(crash_options);
   const bool use_multi_view =
       multi_view_smoke ||
       ((multi_view || kDefaultMultiView) && !single_view_smoke);

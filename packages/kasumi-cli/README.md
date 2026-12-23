@@ -88,6 +88,10 @@ Windows 批处理入口统一交给 `cmd.exe` 启动，因此 pnpm、Gradle Wrap
 和最大尺寸 `maxWidth` / `maxHeight`；最大值为 `0` 表示不限制，尺寸单位是 DIP。
 `windows.errorPage` 可设置 WebView2 初始化失败或导航失败面板的背景、卡片、边框、文字、
 强调色以及标题和提示文本；颜色接受 `#RRGGBB` 或 `#AARRGGBB`。
+`windows.crash` 可设置原生崩溃处理：`enabled` 控制是否捕获未处理异常，`dialog` 控制是否
+弹出崩溃对话框，`stackTrace` 控制崩溃日志是否输出寄存器、调用栈与已加载模块；三项默认
+均为 `true`，CLI 会把它们透传为 CMake 变量 `KASUMI_CRASH_ENABLED`、`KASUMI_CRASH_DIALOG`
+和 `KASUMI_CRASH_STACK_TRACE`。
 `commands` 使用 `"all"` 时会按平台协议矩阵展开全部命令；显式数组仍会拒绝未知字段、非法包名、
 非 SemVer 版本、未知命令和跨平台命令，并要求包含 `ping` 与 `capabilities.query`。
 Android 不接受 `decorations` 字段，但可通过 `android.webview` 配置 WebView 入口：

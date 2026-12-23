@@ -601,6 +601,7 @@ function parsePlatform(
     allowedFields.add('tray');
     allowedFields.add('errorPage');
     allowedFields.add('loading');
+    allowedFields.add('crash');
   }
   if (webviewConfig !== undefined) {
     allowedFields.add('webview');
@@ -723,6 +724,7 @@ function parsePlatform(
       `${location}.errorPage`
     );
     result.loading = parseLoading(value.loading, `${location}.loading`);
+    result.crash = parseCrash(value.crash, `${location}.crash`);
   }
   if (webviewConfig !== undefined) {
     result.webview = webviewConfig;
@@ -1088,6 +1090,31 @@ function parseLoading(value, location) {
       throw new ConfigError(
         `${location}.${key} must be 1-${maxLength} safe characters.`
       );
+    }
+    result[key] = value[key];
+  }
+  return result;
+}
+
+function parseCrash(value, location) {
+  const result = {
+    enabled: true,
+    dialog: true,
+    stackTrace: true
+  };
+  if (value === undefined) {
+    return result;
+  }
+  if (!isObject(value)) {
+    throw new ConfigError(`${location} must be an object.`);
+  }
+  rejectUnknown(value, new Set(Object.keys(result)), location);
+  for (const key of Object.keys(result)) {
+    if (!(key in value)) {
+      continue;
+    }
+    if (typeof value[key] !== 'boolean') {
+      throw new ConfigError(`${location}.${key} must be a boolean.`);
     }
     result[key] = value[key];
   }

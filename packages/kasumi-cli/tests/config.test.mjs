@@ -1189,6 +1189,106 @@ test('rejects unsafe Windows error page customization', async () => {
   }
 });
 
+test('accepts Windows crash handler configuration', async () => {
+  const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'kasumi-cli-test-'));
+  try {
+    const configPath = path.join(temporaryRoot, 'kasumi.config.json');
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        windows: {
+          packageName: 'sample-app',
+          version: '0.1.0',
+          commands: ['ping', 'capabilities.query'],
+          crash: { stackTrace: false, dialog: false }
+        },
+        android: {
+          packageName: 'dev.kasumi.sample',
+          version: '0.1.0',
+          commands: ['ping', 'capabilities.query']
+        }
+      }),
+      'utf8'
+    );
+    const config = await readConfig(temporaryRoot, 'kasumi.config.json');
+    assert.deepEqual(config.windows.crash, {
+      enabled: true,
+      dialog: false,
+      stackTrace: false
+    });
+    assert.equal(config.android.crash, undefined);
+  } finally {
+    await rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test('defaults Windows crash handler configuration', async () => {
+  const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'kasumi-cli-test-'));
+  try {
+    const configPath = path.join(temporaryRoot, 'kasumi.config.json');
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        windows: {
+          packageName: 'sample-app',
+          version: '0.1.0',
+          commands: ['ping', 'capabilities.query']
+        },
+        android: {
+          packageName: 'dev.kasumi.sample',
+          version: '0.1.0',
+          commands: ['ping', 'capabilities.query']
+        }
+      }),
+      'utf8'
+    );
+    const config = await readConfig(temporaryRoot, 'kasumi.config.json');
+    assert.deepEqual(config.windows.crash, {
+      enabled: true,
+      dialog: true,
+      stackTrace: true
+    });
+  } finally {
+    await rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test('rejects invalid Windows crash handler configuration', async () => {
+  const invalidCrashes = [
+    { enabled: 'yes' },
+    { stackTrace: 1 },
+    { unknown: true }
+  ];
+  for (const crash of invalidCrashes) {
+    const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'kasumi-cli-test-'));
+    try {
+      await writeFile(
+        path.join(temporaryRoot, 'kasumi.config.json'),
+        JSON.stringify({
+          windows: {
+            packageName: 'sample-app',
+            version: '0.1.0',
+            commands: ['ping', 'capabilities.query'],
+            crash
+          },
+          android: {
+            packageName: 'dev.kasumi.sample',
+            version: '0.1.0',
+            commands: ['ping', 'capabilities.query']
+          }
+        }),
+        'utf8'
+      );
+      await assert.rejects(
+        readConfig(temporaryRoot, 'kasumi.config.json'),
+        /crash|boolean|unknown fields/
+      );
+    } finally {
+      await rm(temporaryRoot, { recursive: true, force: true });
+    }
+  }
+});
+
 test('rejects an invalid WebView2 fallback background color', async () => {
   const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'kasumi-cli-test-'));
   try {

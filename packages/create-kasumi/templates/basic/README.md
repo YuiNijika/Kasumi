@@ -116,6 +116,29 @@ await KSM.window.close();
 浅色或深色默认配色。`title` 最长 80 个字符，`hint` 最长 240 个字符，只接受纯文本，
 不能包含双引号、反斜杠、分号或控制字符。
 
+### 崩溃日志与对话框
+
+Windows 宿主默认在启动时安装崩溃处理器：未处理异常、未捕获的 C++ 异常或 `abort()` 会
+把崩溃报告追加写入 `%LOCALAPPDATA%\Kasumi\Logs\<executable-name>.log`，并弹出原生崩溃
+对话框显示异常代码、异常位置与日志路径。可通过 `windows.crash` 调整：
+
+```json
+{
+  "windows": {
+    "crash": {
+      "enabled": true,
+      "dialog": true,
+      "stackTrace": false
+    }
+  }
+}
+```
+
+`enabled` 控制是否安装崩溃处理器，`dialog` 控制是否弹出对话框，`stackTrace` 控制崩溃
+日志是否输出寄存器、调用栈与已加载模块（默认 `true`；设为 `false` 时只保留异常摘要）。
+PDB 与 EXE 同目录时调用栈会解析符号与源码行号，否则输出模块名与偏移。`--smoke-test`
+会自动关闭崩溃对话框。
+
 ### 应用图标
 
 在 `kasumi.config.json` 的根级配置图标路径：

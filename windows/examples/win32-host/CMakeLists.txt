@@ -119,6 +119,21 @@ set(KASUMI_WINDOW_MIN_HEIGHT 240 CACHE STRING "Minimum client height in DIP")
 set(KASUMI_WINDOW_MAX_WIDTH 0 CACHE STRING "Maximum client width in DIP; 0 means unlimited")
 set(KASUMI_WINDOW_MAX_HEIGHT 0 CACHE STRING "Maximum client height in DIP; 0 means unlimited")
 option(KASUMI_WINDOW_RESIZABLE "Allow the user to resize the window" ON)
+option(
+    KASUMI_CRASH_ENABLED
+    "Install the native crash handler and write a crash log"
+    ON
+)
+option(
+    KASUMI_CRASH_DIALOG
+    "Show a native crash dialog when the example crashes"
+    ON
+)
+option(
+    KASUMI_CRASH_STACK_TRACE
+    "Include registers, call stack and loaded modules in crash logs"
+    ON
+)
 
 if(NOT KASUMI_APP_PACKAGE_NAME MATCHES "^[A-Za-z0-9][A-Za-z0-9._-]*$")
     message(FATAL_ERROR "KASUMI_APP_PACKAGE_NAME has an invalid format.")
@@ -357,6 +372,9 @@ target_compile_definitions(
         KASUMI_WINDOW_MAX_WIDTH=${KASUMI_WINDOW_MAX_WIDTH}
         KASUMI_WINDOW_MAX_HEIGHT=${KASUMI_WINDOW_MAX_HEIGHT}
         KASUMI_WINDOW_RESIZABLE=$<BOOL:${KASUMI_WINDOW_RESIZABLE}>
+        KASUMI_CRASH_ENABLED=$<BOOL:${KASUMI_CRASH_ENABLED}>
+        KASUMI_CRASH_DIALOG=$<BOOL:${KASUMI_CRASH_DIALOG}>
+        KASUMI_CRASH_STACK_TRACE=$<BOOL:${KASUMI_CRASH_STACK_TRACE}>
         KASUMI_EXAMPLE_MULTI_VIEW=$<BOOL:${KASUMI_EXAMPLE_MULTI_VIEW}>
 )
 foreach(

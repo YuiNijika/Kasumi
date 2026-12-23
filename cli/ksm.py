@@ -547,6 +547,12 @@ def build_windows_example(
         f"{(config.windows.error_page or {}).get('title', '')}",
         "-DKASUMI_ERROR_PAGE_HINT="
         f"{(config.windows.error_page or {}).get('hint', '')}",
+        "-DKASUMI_CRASH_ENABLED="
+        f"{'ON' if (config.windows.crash or {}).get('enabled', True) else 'OFF'}",
+        "-DKASUMI_CRASH_DIALOG="
+        f"{'ON' if (config.windows.crash or {}).get('dialog', True) else 'OFF'}",
+        "-DKASUMI_CRASH_STACK_TRACE="
+        f"{'ON' if (config.windows.crash or {}).get('stackTrace', True) else 'OFF'}",
         f"-DKASUMI_APP_ICON={window_icon.as_posix() if window_icon else ''}",
         f"-DKASUMI_TRAY_ICON={tray_icon.as_posix() if tray_icon else ''}",
         *cmake_toolchain_arguments(

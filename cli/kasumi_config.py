@@ -86,6 +86,7 @@ class PlatformConfig:
     window: dict[str, Any] | None = None
     error_page: dict[str, str] | None = None
     loading: dict[str, str] | None = None
+    crash: dict[str, bool] | None = None
     tray: dict[str, Any] | None = None
     icons: dict[str, str] | None = None
     resources: tuple[str, ...] = ()
@@ -160,6 +161,7 @@ def _platform_config(
         allowed_fields.add("decorations")
         allowed_fields.add("errorPage")
         allowed_fields.add("loading")
+        allowed_fields.add("crash")
         allowed_fields.add("window")
         allowed_fields.add("tray")
     if allow_webview:
@@ -307,6 +309,14 @@ def _platform_config(
             _parse_loading(
                 data.get("loading"),
                 f"{location}.loading",
+            )
+            if allow_decorations
+            else None
+        ),
+        crash=(
+            _parse_crash(
+                data.get("crash"),
+                f"{location}.crash",
             )
             if allow_decorations
             else None
@@ -654,6 +664,25 @@ def _parse_loading(value: Any, location: str) -> dict[str, str] | None:
                 f"{location}.{key} must be 1-{max_length} safe characters."
             )
         result[key] = text
+    return result
+
+
+def _parse_crash(value: Any, location: str) -> dict[str, bool]:
+    result = {
+        "enabled": True,
+        "dialog": True,
+        "stackTrace": True,
+    }
+    if value is None:
+        return result
+    data = _expect_object(value, location)
+    _reject_unknown_keys(data, set(result), location)
+    for key in result:
+        if key not in data:
+            continue
+        if not isinstance(data[key], bool):
+            raise ConfigError(f"{location}.{key} must be a boolean.")
+        result[key] = data[key]
     return result
 
 

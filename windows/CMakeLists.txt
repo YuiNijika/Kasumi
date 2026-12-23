@@ -106,6 +106,7 @@ function(kasumi_configure_windows_bridge_target target)
             PUBLIC
                 comdlg32
                 comctl32
+                dbghelp
                 gdi32
                 msimg32
                 odbc32
@@ -130,6 +131,7 @@ add_library(
     STATIC
     src/bridge/ksm_command_registry.cpp
     src/commands/ksm_filesystem.cpp
+    src/platform/ksm_crash_handler.cpp
     src/platform/ksm_virtual_path.cpp
     src/platform/ksm_window_frame.cpp
     src/platform/ksm_webview_security.cpp
@@ -226,6 +228,23 @@ if (BUILD_TESTING)
     add_test(
         NAME kasumi_contract
         COMMAND kasumi_contract_runner
+    )
+    add_executable(
+        kasumi_crash_handler_test
+        tests/crash_handler_test.cpp
+    )
+    target_link_libraries(
+        kasumi_crash_handler_test
+        PRIVATE
+            kasumi_windows_bridge
+    )
+    add_test(
+        NAME kasumi_crash_handler
+        COMMAND kasumi_crash_handler_test
+    )
+    set_tests_properties(
+        kasumi_crash_handler
+        PROPERTIES TIMEOUT 30
     )
 endif()
 

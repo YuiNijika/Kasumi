@@ -141,6 +141,14 @@ pnpm ksm build --all
 窗口背景对应的默认表面；失败面板会显示错误原因、URL 和日志路径，并隐藏底层 WebView2
 原生错误页。
 
+`windows.crash` 控制 Windows 原生崩溃处理，默认开启：未处理异常、未捕获的 C++ 异常与
+`abort()` 会追加写入 `%LOCALAPPDATA%\Kasumi\Logs\<executable-name>.log`，并弹出原生
+崩溃对话框显示异常代码、异常位置与日志路径。`enabled` 控制是否安装处理器，`dialog`
+控制是否弹出对话框，`stackTrace` 控制日志是否包含寄存器、调用栈与已加载模块（默认
+`true`；设为 `false` 时只保留异常摘要）。调用栈依赖 `dbghelp`，PDB 与 EXE 同目录时可解析
+符号与行号，否则输出模块名与偏移。直接使用 CMake 时对应 `KASUMI_CRASH_ENABLED`、
+`KASUMI_CRASH_DIALOG`、`KASUMI_CRASH_STACK_TRACE`。
+
 `icons` 使用项目内相对路径。`window`、`tray`、`installer` 必须是 `.ico`，`android`
 必须是方形 `.png`。`window` 同时写入 EXE 版本资源、窗口标题栏和任务栏；`tray` 用于
 托盘图标，未配置时回退到 `window`；`installer` 用于 NSIS/MSI/Inno 安装包；`android` 会

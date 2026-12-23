@@ -169,6 +169,83 @@ class KasumiConfigTest(unittest.TestCase):
                 ):
                     load_config(path)
 
+    def test_accepts_windows_crash_handler_configuration(self) -> None:
+        path = self.write_config(
+            {
+                "windows": {
+                    "packageName": "kasumi-win32-example",
+                    "version": "1.2.3",
+                    "commands": ["ping", "capabilities.query"],
+                    "crash": {"stackTrace": False, "dialog": False},
+                },
+                "android": {
+                    "packageName": "dev.kasumi.example",
+                    "version": "1.2.3",
+                    "commands": ["ping", "capabilities.query"],
+                },
+            }
+        )
+
+        config = load_config(path)
+
+        self.assertEqual(
+            config.windows.crash,
+            {"enabled": True, "dialog": False, "stackTrace": False},
+        )
+        self.assertIsNone(config.android.crash)
+
+    def test_defaults_windows_crash_handler_configuration(self) -> None:
+        path = self.write_config(
+            {
+                "windows": {
+                    "packageName": "kasumi-win32-example",
+                    "version": "1.2.3",
+                    "commands": ["ping", "capabilities.query"],
+                },
+                "android": {
+                    "packageName": "dev.kasumi.example",
+                    "version": "1.2.3",
+                    "commands": ["ping", "capabilities.query"],
+                },
+            }
+        )
+
+        config = load_config(path)
+
+        self.assertEqual(
+            config.windows.crash,
+            {"enabled": True, "dialog": True, "stackTrace": True},
+        )
+
+    def test_rejects_invalid_windows_crash_handler_configuration(self) -> None:
+        invalid_crashes = (
+            {"enabled": "yes"},
+            {"stackTrace": 1},
+            {"unknown": True},
+        )
+        for crash in invalid_crashes:
+            with self.subTest(crash=crash):
+                path = self.write_config(
+                    {
+                        "windows": {
+                            "packageName": "kasumi-win32-example",
+                            "version": "1.2.3",
+                            "commands": ["ping", "capabilities.query"],
+                            "crash": crash,
+                        },
+                        "android": {
+                            "packageName": "dev.kasumi.example",
+                            "version": "1.2.3",
+                            "commands": ["ping", "capabilities.query"],
+                        },
+                    }
+                )
+                with self.assertRaisesRegex(
+                    ConfigError,
+                    "crash|boolean|unknown fields",
+                ):
+                    load_config(path)
+
     def test_rejects_invalid_windows_background_color(self) -> None:
         path = self.write_config(
             {

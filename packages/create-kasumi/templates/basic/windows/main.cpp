@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <kasumi/commands/ksm_filesystem.h>
+#include <kasumi/platform/ksm_crash_handler.h>
 #include <kasumi/platform/ksm_window_frame.h>
 #include <kasumi/platform/ksm_webview2_host.h>
 #include <kasumi/platform/ksm_win32_resource_provider.h>
@@ -246,6 +247,24 @@ KSMWebView2LoadingOptions ConfiguredLoadingOptions() {
   return options;
 }
 
+KSMCrashHandlerOptions ConfiguredCrashOptions() {
+  KSMCrashHandlerOptions options;
+#if defined(KASUMI_CRASH_ENABLED)
+  options.enabled = KASUMI_CRASH_ENABLED != 0;
+#endif
+#if defined(KASUMI_CRASH_DIALOG)
+  options.dialog = KASUMI_CRASH_DIALOG != 0;
+#endif
+#if defined(KASUMI_CRASH_STACK_TRACE)
+  options.stack_trace = KASUMI_CRASH_STACK_TRACE != 0;
+#endif
+  options.application_name = L"__APP_TITLE__";
+#if defined(KASUMI_APP_VERSION)
+  options.application_version = ToWide(KASUMI_APP_VERSION);
+#endif
+  return options;
+}
+
 int ConfiguredWindowWidth() {
 #if defined(KASUMI_WINDOW_WIDTH)
   return KASUMI_WINDOW_WIDTH > 0 ? KASUMI_WINDOW_WIDTH : 1080;
@@ -324,6 +343,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
   const bool smoke_test = HasCommandLineFlag(L"--smoke-test");
+  KSMCrashHandlerOptions crash_options = ConfiguredCrashOptions();
+  if (smoke_test) {
+    crash_options.dialog = false;
+  }
+  KSMCrashHandler::Install(crash_options);
   const bool dev_mode = HasCommandLineFlag(L"--dev");
   const auto requested_url = CommandLineValue(L"--url");
   const std::wstring start_url =
