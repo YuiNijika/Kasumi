@@ -1,15 +1,19 @@
 import {
   copyFile,
   cp,
+  link,
   mkdir,
   readFile,
+  readdir,
   realpath,
   rm,
   stat,
   writeFile
 } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createZipArchive } from './archive.mjs';
@@ -150,7 +154,9 @@ export async function buildWindows(projectRoot, config, options = {}) {
       'vcpkg toolchain was not found. Install the Visual Studio vcpkg component or set VCPKG_ROOT.'
     );
   }
-  const vcpkgEnvironment = await createVcpkgEnvironment(projectRoot);
+  const vcpkgEnvironment = await createVcpkgEnvironment(projectRoot, {
+    vcpkgToolchain: toolchain
+  });
   args.push(`-DCMAKE_TOOLCHAIN_FILE=${toolchain}`);
   args.push(`-DVCPKG_MANIFEST_MODE=${manifestMode ? 'ON' : 'OFF'}`);
   args.push(`-DVCPKG_INSTALLED_DIR=${vcpkgEnvironment.installed}`);
@@ -1050,41 +1056,286 @@ export async function findVcpkgToolchain(visualStudio) {
   return environment?.vcpkgToolchain;
 }
 
-export async function createVcpkgEnvironment(projectRoot) {
-  // Profile caches can be encrypted so keep vcpkg state inside the project
-  const root = path.join(projectRoot, '.ksm', 'vcpkg');
-  const registries = path.join(root, 'registries');
-  const archives = path.join(root, 'archives');
-  const downloads = path.join(root, 'downloads');
-  const installed = path.join(root, 'installed');
-  await Promise.all([
-    mkdir(registries, { recursive: true }),
-    mkdir(archives, { recursive: true }),
-    mkdir(downloads, { recursive: true }),
-    mkdir(installed, { recursive: true })
-  ]);
+export function resolveCacheDirectory(env = process.env) {
+  const configured = env.KASUMI_CACHE_DIR?.trim();
+  if (configured) {
+    return path.resolve(configured);
+  }
+  if (process.platform === 'win32') {
+    const base = env.LOCALAPPDATA || env.APPDATA;
+    if (base) {
+      return path.join(base, 'Kasumi', 'Cache');
+    }
+  } else if (process.platform === 'darwin') {
+    return path.join(env.HOME || homedir(), 'Library', 'Caches', 'Kasumi');
+  }
+  const xdg = env.XDG_CACHE_HOME;
+  return path.join(
+    xdg || path.join(env.HOME || homedir(), '.cache'),
+    'kasumi'
+  );
+}
+
+export async function discoverLegacyVcpkgCaches(projectRoot, options = {}) {
+  if (options.discoverLegacy === false) {
+    return { downloads: [], archives: [] };
+  }
+  const downloads = new Set();
+  const archives = new Set();
+  const addProjectCache = async (directory) => {
+    const cacheRoot = path.join(path.resolve(directory), '.ksm', 'vcpkg');
+    const downloadsDirectory = path.join(cacheRoot, 'downloads');
+    if (await exists(downloadsDirectory)) {
+      downloads.add(downloadsDirectory);
+    }
+    const archivesDirectory = path.join(cacheRoot, 'archives');
+    if (await exists(archivesDirectory)) {
+      archives.add(archivesDirectory);
+    }
+  };
+  const addDownloadsDirectory = async (directory) => {
+    if (!directory) {
+      return;
+    }
+    const resolved = path.resolve(directory);
+    if (await exists(resolved)) {
+      downloads.add(resolved);
+    }
+  };
+
+  await addProjectCache(projectRoot);
+
+  const configuredSeeds = process.env.KASUMI_VCPKG_SEED_DIRS ?? '';
+  for (const entry of configuredSeeds.split(';').map((value) => value.trim())) {
+    if (!entry) {
+      continue;
+    }
+    const resolved = path.resolve(entry);
+    if (await exists(path.join(resolved, '.ksm', 'vcpkg', 'downloads'))) {
+      await addProjectCache(resolved);
+    } else {
+      await addDownloadsDirectory(resolved);
+    }
+  }
+
+  if (process.env.VCPKG_DOWNLOADS) {
+    await addDownloadsDirectory(process.env.VCPKG_DOWNLOADS);
+  }
+  if (process.env.VCPKG_ROOT) {
+    await addDownloadsDirectory(
+      path.join(process.env.VCPKG_ROOT, 'downloads')
+    );
+  }
+  if (options.vcpkgToolchain) {
+    const vcpkgRoot = path.resolve(
+      path.dirname(options.vcpkgToolchain),
+      '..',
+      '..'
+    );
+    await addDownloadsDirectory(path.join(vcpkgRoot, 'downloads'));
+  }
+
+  if (options.discoverSiblings !== false) {
+    const parent = path.dirname(path.resolve(projectRoot));
+    const currentProject = path.resolve(projectRoot);
+    const skipNames = new Set([
+      '.git',
+      '.ksm',
+      'android',
+      'build',
+      'dist',
+      'frontend',
+      'node_modules',
+      'vendor',
+      'windows'
+    ]);
+    let entries = [];
+    try {
+      entries = await readdir(parent, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+    let scanned = 0;
+    const considerProject = async (directory) => {
+      const resolved = path.resolve(directory);
+      if (resolved === currentProject) {
+        return false;
+      }
+      if (!(await exists(path.join(resolved, 'kasumi.config.json')))) {
+        return false;
+      }
+      const before = downloads.size + archives.size;
+      await addProjectCache(resolved);
+      return downloads.size + archives.size > before;
+    };
+    for (const entry of entries) {
+      if (scanned >= 64 || downloads.size >= 12) {
+        break;
+      }
+      if (
+        !entry.isDirectory() ||
+        entry.name.startsWith('.') ||
+        skipNames.has(entry.name)
+      ) {
+        continue;
+      }
+      scanned += 1;
+      await considerProject(path.join(parent, entry.name));
+    }
+
+  }
+
+  return {
+    downloads: [...downloads],
+    archives: [...archives]
+  };
+}
+
+async function mergeCacheTree(source, destination) {
+  let copied = 0;
+  let entries;
+  try {
+    entries = await readdir(source, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    if (
+      entry.name.endsWith('.part') ||
+      entry.name.endsWith('.tmp') ||
+      entry.name.endsWith('.lock')
+    ) {
+      continue;
+    }
+    const sourcePath = path.join(source, entry.name);
+    const destinationPath = path.join(destination, entry.name);
+    if (entry.isDirectory()) {
+      await mkdir(destinationPath, { recursive: true });
+      copied += await mergeCacheTree(sourcePath, destinationPath);
+      continue;
+    }
+    if (!entry.isFile() || (await exists(destinationPath))) {
+      continue;
+    }
+    let created = false;
+    try {
+      await mkdir(path.dirname(destinationPath), { recursive: true });
+      await link(sourcePath, destinationPath);
+      created = true;
+    } catch {
+      try {
+        await copyFile(
+          sourcePath,
+          destinationPath,
+          constants.COPYFILE_EXCL
+        );
+        created = true;
+      } catch {
+        created = false;
+      }
+    }
+    if (created) {
+      copied += 1;
+    }
+  }
+  return copied;
+}
+
+async function seedArchiveCache(targetDirectory, sourceDirectories) {
+  let copied = 0;
+  for (const source of sourceDirectories) {
+    if (path.resolve(source) === path.resolve(targetDirectory)) {
+      continue;
+    }
+    copied += await mergeCacheTree(source, targetDirectory);
+  }
+  if (copied > 0) {
+    console.log(`[ksm] reused ${copied} vcpkg binary cache file(s)`);
+  }
+  return copied;
+}
+
+export async function createVcpkgEnvironment(projectRoot, options = {}) {
+  const installed = path.join(projectRoot, '.ksm', 'vcpkg', 'installed');
+  const cacheRoot = options.cacheDirectory
+    ? path.resolve(options.cacheDirectory)
+    : resolveCacheDirectory();
+  const sharedRoot = path.join(cacheRoot, 'vcpkg');
+  let downloads = path.join(sharedRoot, 'downloads');
+  let archives = path.join(sharedRoot, 'archives');
+  let registries = path.join(sharedRoot, 'registries');
+  let usingSharedCache = true;
+  try {
+    await Promise.all([
+      mkdir(downloads, { recursive: true }),
+      mkdir(archives, { recursive: true }),
+      mkdir(registries, { recursive: true })
+    ]);
+  } catch (error) {
+    usingSharedCache = false;
+    const fallbackRoot = path.join(projectRoot, '.ksm', 'vcpkg');
+    downloads = path.join(fallbackRoot, 'downloads');
+    archives = path.join(fallbackRoot, 'archives');
+    registries = path.join(fallbackRoot, 'registries');
+    await Promise.all([
+      mkdir(downloads, { recursive: true }),
+      mkdir(archives, { recursive: true }),
+      mkdir(registries, { recursive: true })
+    ]);
+    console.warn(
+      `[ksm] shared vcpkg cache is unavailable (${formatCacheError(error)}); ` +
+        `using project cache: ${fallbackRoot}`
+    );
+  }
+  await mkdir(installed, { recursive: true });
+
+  const legacy = await discoverLegacyVcpkgCaches(projectRoot, options);
+  let seedDirectories = [];
+  if (usingSharedCache) {
+    console.log(`[ksm] vcpkg shared cache: ${sharedRoot}`);
+    seedDirectories = legacy.downloads.filter(
+      (directory) => path.resolve(directory) !== path.resolve(downloads)
+    );
+    if (seedDirectories.length > 0) {
+      console.log(
+        `[ksm] vcpkg cache reuse enabled from ${seedDirectories.length} existing location(s)`
+      );
+    }
+    await seedArchiveCache(archives, legacy.archives);
+  }
+
   return {
     ...process.env,
     X_VCPKG_REGISTRIES_CACHE: registries,
     VCPKG_DEFAULT_BINARY_CACHE: archives,
     VCPKG_BINARY_SOURCES: `clear;files,${archives},readwrite`,
     VCPKG_DOWNLOADS: downloads,
-    X_VCPKG_ASSET_SOURCES: buildVcpkgAssetSources(),
+    X_VCPKG_ASSET_SOURCES: buildVcpkgAssetSources(seedDirectories),
+    KASUMI_VCPKG_SEED_DIRS: seedDirectories.join(';'),
     installed
   };
 }
 
-export function buildVcpkgAssetSources() {
+function formatCacheError(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function buildVcpkgAssetSources(seedDirectories = []) {
   const script = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     '..',
     'bin',
     'vcpkg-download.mjs'
   );
+  const seeds = [...new Set(seedDirectories)]
+    .filter(Boolean)
+    .map((directory) => `--seed-dir ${shellQuote(directory)}`)
+    .join(' ');
   return [
     'clear',
-    `x-script,${shellQuote(process.execPath)} ${shellQuote(script)} ` +
-      '{url} {sha512} {dst}'
+    `x-script,${shellQuote(process.execPath)} ${shellQuote(script)}` +
+      (seeds ? ` ${seeds}` : '') +
+      ' {url} {sha512} {dst}'
   ].join(';');
 }
 

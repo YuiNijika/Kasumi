@@ -90,6 +90,33 @@ test('removes partial files and reports all download failures', async () => {
   }
 });
 
+test('reuses a verified archive from a seed directory without network', async () => {
+  const fixture = await startServer([
+    { status: 200, body: Buffer.from('network') }
+  ]);
+  const temporary = await mkdtemp(path.join(tmpdir(), 'ksm-vcpkg-seed-'));
+  try {
+    const seedDirectory = path.join(temporary, 'seed');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(seedDirectory, { recursive: true });
+    await writeFile(
+      path.join(seedDirectory, 'archive.tar.gz'),
+      payload
+    );
+    const destination = path.join(temporary, 'download.tar.gz');
+    const result = await runDownloader(fixture.url, digest, destination, {
+      KASUMI_VCPKG_MIRRORS: '',
+      KASUMI_VCPKG_SEED_DIRS: seedDirectory
+    });
+    assert.deepEqual(await readFile(destination), payload);
+    assert.equal(fixture.requests.length, 0);
+    assert.match(result.stderr, /reusing cached/);
+  } finally {
+    await fixture.close();
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 test('rejects content with the wrong SHA512', async () => {
   const fixture = await startServer([
     { status: 200, body: Buffer.from('wrong') }
@@ -138,6 +165,7 @@ function runDownloader(url, sha512, destination, environment) {
       env: {
         ...process.env,
         KASUMI_VCPKG_TIMEOUT_MS: '5000',
+        KASUMI_VCPKG_SEED_DIRS: '',
         ...environment
       },
       stdio: ['ignore', 'pipe', 'pipe']

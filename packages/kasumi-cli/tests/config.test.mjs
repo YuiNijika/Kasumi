@@ -46,6 +46,7 @@ import {
   createWindowsPackage,
   findVcpkgToolchain,
   buildVcpkgAssetSources,
+  resolveCacheDirectory,
   supportsWindowsDevMode
 } from '../src/windows.mjs';
 
@@ -155,28 +156,49 @@ test('prefers configured vcpkg toolchains over Visual Studio', async () => {
   }
 });
 
-test('keeps vcpkg caches inside the project', async () => {
+test('uses shared vcpkg caches and reuses legacy archives', async () => {
   const temporaryRoot = await mkdtemp(
     path.join(tmpdir(), 'kasumi-vcpkg-environment-test-')
   );
   try {
-    const environment = await createVcpkgEnvironment(temporaryRoot);
-    const cacheRoot = path.join(temporaryRoot, '.ksm', 'vcpkg');
+    const cacheDirectory = path.join(temporaryRoot, 'cache');
+    const projectRoot = path.join(temporaryRoot, 'project');
+    const legacyRoot = path.join(projectRoot, '.ksm', 'vcpkg');
+    const legacyDownloads = path.join(legacyRoot, 'downloads');
+    const legacyArchive = path.join(legacyRoot, 'archives', 'aa', 'cached.zip');
+    await mkdir(legacyDownloads, { recursive: true });
+    await mkdir(path.dirname(legacyArchive), { recursive: true });
+    await writeFile(legacyArchive, 'cached-archive', 'utf8');
+    await writeFile(
+      path.join(legacyDownloads, 'cached-tool.zip'),
+      'cached-tool',
+      'utf8'
+    );
+
+    const environment = await createVcpkgEnvironment(projectRoot, {
+      cacheDirectory,
+      discoverSiblings: false
+    });
+    const sharedRoot = path.join(cacheDirectory, 'vcpkg');
     assert.equal(
       environment.X_VCPKG_REGISTRIES_CACHE,
-      path.join(cacheRoot, 'registries')
+      path.join(sharedRoot, 'registries')
     );
     assert.equal(
       environment.VCPKG_DEFAULT_BINARY_CACHE,
-      path.join(cacheRoot, 'archives')
+      path.join(sharedRoot, 'archives')
     );
     assert.equal(
       environment.VCPKG_DOWNLOADS,
-      path.join(cacheRoot, 'downloads')
+      path.join(sharedRoot, 'downloads')
     );
     assert.equal(
       environment.installed,
-      path.join(cacheRoot, 'installed')
+      path.join(projectRoot, '.ksm', 'vcpkg', 'installed')
+    );
+    assert.equal(
+      environment.KASUMI_VCPKG_SEED_DIRS,
+      legacyDownloads
     );
     assert.match(
       environment.VCPKG_BINARY_SOURCES,
@@ -198,6 +220,42 @@ test('keeps vcpkg caches inside the project', async () => {
     ]) {
       assert.equal((await stat(directory)).isDirectory(), true);
     }
+    assert.equal(
+      await readFile(
+        path.join(environment.VCPKG_DEFAULT_BINARY_CACHE, 'aa', 'cached.zip'),
+        'utf8'
+      ),
+      'cached-archive'
+    );
+    assert.equal(
+      resolveCacheDirectory({ KASUMI_CACHE_DIR: cacheDirectory }),
+      path.resolve(cacheDirectory)
+    );
+  } finally {
+    await rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test('falls back to project vcpkg cache when shared cache is unavailable', async () => {
+  const temporaryRoot = await mkdtemp(
+    path.join(tmpdir(), 'kasumi-vcpkg-fallback-test-')
+  );
+  try {
+    const blocked = path.join(temporaryRoot, 'blocked-cache');
+    await writeFile(blocked, 'not a directory', 'utf8');
+    const projectRoot = path.join(temporaryRoot, 'project');
+    const environment = await createVcpkgEnvironment(projectRoot, {
+      cacheDirectory: blocked,
+      discoverSiblings: false
+    });
+    assert.equal(
+      environment.VCPKG_DOWNLOADS,
+      path.join(projectRoot, '.ksm', 'vcpkg', 'downloads')
+    );
+    assert.equal(
+      environment.installed,
+      path.join(projectRoot, '.ksm', 'vcpkg', 'installed')
+    );
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
   }
@@ -208,6 +266,14 @@ test('builds a quoted vcpkg asset source command', () => {
   assert.match(sources, /^clear;x-script,"/);
   assert.match(sources, /vcpkg-download\.mjs/);
   assert.match(sources, /\{url\} \{sha512\} \{dst\}$/);
+  const seeded = buildVcpkgAssetSources([
+    'C:////cache with space',
+    'D:////cache'
+  ]);
+  assert.match(
+    seeded,
+    /--seed-dir "C:////cache with space" --seed-dir "D:////cache" \{url\}/
+  );
 });
 
 test('tracks and clears development process state', async () => {

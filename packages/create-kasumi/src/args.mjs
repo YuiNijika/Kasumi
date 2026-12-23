@@ -2,7 +2,8 @@ const VALUE_OPTIONS = new Set([
   'template',
   'package-manager',
   'kasumi-version',
-  'release-base-url'
+  'release-base-url',
+  'cache-dir'
 ]);
 
 const BOOLEAN_OPTIONS = new Set([
@@ -24,6 +25,7 @@ export function parseArgs(argv) {
     packageManager: 'pnpm',
     kasumiVersion: undefined,
     releaseBaseUrl: undefined,
+    cacheDirectory: undefined,
     platforms: new Set(),
     install: true,
     sdk: true,
@@ -92,6 +94,9 @@ function applyValueOption(options, name, value) {
       return;
     case 'release-base-url':
       options.releaseBaseUrl = value;
+      return;
+    case 'cache-dir':
+      options.cacheDirectory = value;
       return;
     default:
       throw new Error(`Unknown option: --${name}`);

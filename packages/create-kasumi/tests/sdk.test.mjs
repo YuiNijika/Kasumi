@@ -18,6 +18,7 @@ import { installSdk } from '../src/sdk.mjs';
 
 test('installs a verified SDK and replaces it atomically', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'kasumi-sdk-install-'));
+  process.env.KASUMI_CACHE_DIR = path.join(root, 'cache');
   const source = path.join(root, 'source');
   const archive = path.join(root, 'windows.zip');
   const project = path.join(root, 'project');
@@ -82,8 +83,63 @@ test('installs a verified SDK and replaces it atomically', async () => {
   }
 });
 
+test('reuses cached SDK archives across projects and offline manifests', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'kasumi-sdk-cache-'));
+  process.env.KASUMI_CACHE_DIR = path.join(root, 'cache');
+  const source = path.join(root, 'source');
+  const archive = path.join(root, 'windows.zip');
+  const firstProject = path.join(root, 'first-project');
+  const secondProject = path.join(root, 'second-project');
+  try {
+    await createWindowsSdkTree(source, 'cached');
+    await createZipArchive(source, archive);
+    const archiveBytes = await readFile(archive);
+    const server = await startReleaseServer({
+      archive: () => archiveBytes,
+      checksum: () => sha256(archiveBytes)
+    });
+    try {
+      await installSdk({
+        projectDirectory: firstProject,
+        platforms: new Set(['windows']),
+        version: '0.1.0',
+        releaseBaseUrl: server.baseUrl
+      });
+    } finally {
+      await server.close();
+    }
+    await installSdk({
+      projectDirectory: secondProject,
+      platforms: new Set(['windows']),
+      version: '0.1.0',
+      releaseBaseUrl: server.baseUrl
+    });
+    assert.equal(
+      await readFile(
+        path.join(
+          secondProject,
+          'vendor',
+          'windows',
+          'kasumi',
+          'include',
+          'kasumi',
+          'version.txt'
+        ),
+        'utf8'
+      ),
+      'cached'
+    );
+    await access(
+      path.join(root, 'cache', 'releases', 'v0.1.0', 'windows.zip')
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('rejects archives that escape the SDK staging directory', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'kasumi-sdk-slip-'));
+  process.env.KASUMI_CACHE_DIR = path.join(root, 'cache');
   const archive = unsafeZip('../escaped.txt', 'escaped');
   const project = path.join(root, 'project');
   const server = await startReleaseServer({
@@ -112,6 +168,7 @@ test('rejects archives that escape the SDK staging directory', async () => {
 
 test('rejects symbolic links before extracting the SDK archive', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'kasumi-sdk-link-'));
+  process.env.KASUMI_CACHE_DIR = path.join(root, 'cache');
   const archive = unsafeZip('link', '', { symlink: true });
   const server = await startReleaseServer({
     archive: () => archive,
@@ -135,6 +192,7 @@ test('rejects symbolic links before extracting the SDK archive', async () => {
 
 test('rejects release downloads after five redirects', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'kasumi-sdk-redirect-'));
+  process.env.KASUMI_CACHE_DIR = path.join(root, 'cache');
   const server = await startRedirectServer();
   try {
     await assert.rejects(
@@ -154,6 +212,7 @@ test('rejects release downloads after five redirects', async () => {
 
 test('installs Windows and Android SDKs as one transaction', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'kasumi-sdk-dual-'));
+  process.env.KASUMI_CACHE_DIR = path.join(root, 'cache');
   const windowsSource = path.join(root, 'windows-source');
   const androidSource = path.join(root, 'android-source');
   const windowsArchive = path.join(root, 'windows.zip');
@@ -228,6 +287,7 @@ test('installs Windows and Android SDKs as one transaction', async () => {
 
 test('rolls back every SDK when one destination cannot be committed', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'kasumi-sdk-rollback-'));
+  process.env.KASUMI_CACHE_DIR = path.join(root, 'cache');
   const windowsSource = path.join(root, 'windows-source');
   const androidSource = path.join(root, 'android-source');
   const windowsArchive = path.join(root, 'windows.zip');

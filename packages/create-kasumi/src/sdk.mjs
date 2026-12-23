@@ -10,8 +10,10 @@ import {
   rename,
   rm,
   rmdir,
-  stat
+  stat,
+  writeFile
 } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -28,11 +30,32 @@ const MAX_ARCHIVE_ENTRIES = 10_000;
 const MAX_EXTRACTED_BYTES = 1024 * 1024 * 1024;
 const MAX_COMPRESSION_RATIO = 500;
 
+export function resolveCacheDirectory(env = process.env) {
+  const configured = env.KASUMI_CACHE_DIR?.trim();
+  if (configured) {
+    return path.resolve(configured);
+  }
+  if (process.platform === 'win32') {
+    const base = env.LOCALAPPDATA || env.APPDATA;
+    if (base) {
+      return path.join(base, 'Kasumi', 'Cache');
+    }
+  } else if (process.platform === 'darwin') {
+    return path.join(env.HOME || homedir(), 'Library', 'Caches', 'Kasumi');
+  }
+  const xdg = env.XDG_CACHE_HOME;
+  return path.join(
+    xdg || path.join(env.HOME || homedir(), '.cache'),
+    'kasumi'
+  );
+}
+
 export async function installSdk({
   projectDirectory,
   platforms,
   version,
-  releaseBaseUrl
+  releaseBaseUrl,
+  cacheDirectory
 }) {
   const baseUrl = normalizeBaseUrl(
     releaseBaseUrl ??
@@ -41,9 +64,27 @@ export async function installSdk({
   const temporaryDirectory = await createProjectTemporaryDirectory(
     projectDirectory
   );
+  let releaseCacheDirectory;
+  const cacheRoot = cacheDirectory
+    ? path.resolve(cacheDirectory)
+    : resolveCacheDirectory();
+  try {
+    releaseCacheDirectory = path.join(cacheRoot, 'releases', `v${version}`);
+    await mkdir(releaseCacheDirectory, { recursive: true });
+  } catch (error) {
+    console.warn(
+      `Shared SDK cache is unavailable at ${cacheRoot}; ` +
+        `using project temporary storage (${formatError(error)}).`
+    );
+    releaseCacheDirectory = undefined;
+  }
   try {
     console.log(`Fetching Kasumi release metadata from ${baseUrl}`);
-    const manifest = await fetchManifest(baseUrl, version);
+    const manifest = await fetchManifest(
+      baseUrl,
+      version,
+      releaseCacheDirectory
+    );
     const installations = [];
     if (platforms.has('windows')) {
       installations.push(
@@ -57,6 +98,7 @@ export async function installSdk({
             'kasumi'
           ),
           temporaryDirectory,
+          releaseCacheDirectory,
           stagingName: 'windows-sdk',
           verify: isWindowsSdk,
           flattenSingleRoot: true
@@ -70,6 +112,7 @@ export async function installSdk({
           asset: manifest.assets.androidMaven,
           destination: path.join(projectDirectory, 'vendor', 'android', 'repo'),
           temporaryDirectory,
+          releaseCacheDirectory,
           stagingName: 'android-maven',
           verify: isAndroidMavenRepository
         })
@@ -82,21 +125,9 @@ export async function installSdk({
   }
 }
 
-async function fetchManifest(baseUrl, expectedVersion) {
-  const content = await fetchBuffer(
-    releaseUrl(baseUrl, MANIFEST_NAME),
-    MAX_MANIFEST_BYTES,
-    MANIFEST_TIMEOUT_MS,
-    MANIFEST_NAME
-  );
-  let manifest;
-  try {
-    manifest = JSON.parse(content.toString('utf8'));
-  } catch {
-    throw new Error(`${MANIFEST_NAME} is not valid JSON.`);
-  }
+function validateManifest(manifest, expectedVersion) {
   if (
-    typeof manifest.version !== 'string' ||
+    typeof manifest?.version !== 'string' ||
     !manifest.assets?.windowsSdk?.file ||
     !manifest.assets?.androidMaven?.file
   ) {
@@ -127,11 +158,87 @@ async function fetchManifest(baseUrl, expectedVersion) {
   return manifest;
 }
 
+async function fetchManifest(baseUrl, expectedVersion, cacheDirectory) {
+  const manifestPath = cacheDirectory
+    ? path.join(cacheDirectory, MANIFEST_NAME)
+    : undefined;
+  let content;
+  try {
+    content = await fetchBuffer(
+      releaseUrl(baseUrl, MANIFEST_NAME),
+      MAX_MANIFEST_BYTES,
+      MANIFEST_TIMEOUT_MS,
+      MANIFEST_NAME
+    );
+  } catch (error) {
+    if (manifestPath) {
+      try {
+        const cached = await readFile(manifestPath, 'utf8');
+        const manifest = validateManifest(
+          JSON.parse(cached),
+          expectedVersion
+        );
+        console.warn(
+          `[create-kasumi] release metadata download failed; ` +
+            `using cached manifest ${manifestPath} (${formatError(error)}).`
+        );
+        return manifest;
+      } catch {
+        // Ignore an invalid cache and surface the original download error.
+      }
+    }
+    throw error;
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(content.toString('utf8'));
+  } catch {
+    throw new Error(`${MANIFEST_NAME} is not valid JSON.`);
+  }
+  validateManifest(manifest, expectedVersion);
+  if (manifestPath) {
+    await writeCacheFile(manifestPath, content).catch(() => {});
+  }
+  return manifest;
+}
+
+async function writeCacheFile(file, content) {
+  const temporary = `${file}.${process.pid}-${Date.now()}.tmp`;
+  try {
+    await writeFile(temporary, content);
+    await rename(temporary, file);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function verifyCachedArchive(file, asset) {
+  try {
+    const metadata = await stat(file);
+    if (!metadata.isFile()) {
+      return false;
+    }
+    if (
+      Number.isSafeInteger(asset.size) &&
+      metadata.size !== asset.size
+    ) {
+      return false;
+    }
+    const hash = createHash('sha256');
+    await pipeline(createReadStream(file), hash);
+    return hash.digest('hex').toLowerCase() === asset.sha256.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 async function stageAsset({
   baseUrl,
   asset,
   destination,
   temporaryDirectory,
+  releaseCacheDirectory,
   stagingName,
   verify,
   flattenSingleRoot = false
@@ -143,24 +250,49 @@ async function stageAsset({
   ) {
     throw new Error('Release manifest contains an invalid asset file name.');
   }
-  const archive = path.join(
-    temporaryDirectory,
-    `${stagingName}-${asset.file}`
-  );
-  console.log(`Downloading ${asset.file}`);
-  const downloaded = await download(
-    releaseUrl(baseUrl, asset.file),
-    archive,
-    MAX_ASSET_BYTES
-  );
-  if (
-    Number.isSafeInteger(asset.size) &&
-    downloaded.bytes !== asset.size
-  ) {
-    throw new Error(`Downloaded size does not match ${asset.file}.`);
-  }
-  if (downloaded.sha256.toLowerCase() !== asset.sha256.toLowerCase()) {
-    throw new Error(`Checksum mismatch for ${asset.file}.`);
+  const cachedArchive = releaseCacheDirectory
+    ? path.join(releaseCacheDirectory, asset.file)
+    : undefined;
+  let archive;
+  if (cachedArchive && (await verifyCachedArchive(cachedArchive, asset))) {
+    console.log(`Using cached ${asset.file} from ${cachedArchive}`);
+    archive = cachedArchive;
+  } else {
+    if (cachedArchive) {
+      await rm(cachedArchive, { force: true }).catch(() => {});
+    }
+    const downloadPath = cachedArchive
+      ? `${cachedArchive}.${process.pid}-${Date.now()}.part`
+      : path.join(temporaryDirectory, `${stagingName}-${asset.file}`);
+    console.log(
+      `Downloading ${asset.file}` +
+        (cachedArchive ? ` (cached at ${cachedArchive})` : '')
+    );
+    try {
+      const downloaded = await download(
+        releaseUrl(baseUrl, asset.file),
+        downloadPath,
+        MAX_ASSET_BYTES
+      );
+      if (
+        Number.isSafeInteger(asset.size) &&
+        downloaded.bytes !== asset.size
+      ) {
+        throw new Error(`Downloaded size does not match ${asset.file}.`);
+      }
+      if (downloaded.sha256.toLowerCase() !== asset.sha256.toLowerCase()) {
+        throw new Error(`Checksum mismatch for ${asset.file}.`);
+      }
+      if (cachedArchive) {
+        await rename(downloadPath, cachedArchive);
+        archive = cachedArchive;
+      } else {
+        archive = downloadPath;
+      }
+    } catch (error) {
+      await rm(downloadPath, { force: true }).catch(() => {});
+      throw error;
+    }
   }
 
   const staging = await mkdtemp(path.join(temporaryDirectory, 'extract-'));
@@ -347,6 +479,13 @@ async function withResponse(
 
 function isRedirect(status) {
   return status >= 300 && status <= 399;
+}
+
+function formatError(error) {
+  if (error?.name === 'AbortError') {
+    return 'request timed out';
+  }
+  return error instanceof Error ? error.message : String(error);
 }
 
 function normalizeBaseUrl(value) {

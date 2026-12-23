@@ -77,6 +77,13 @@ frontend:build  构建静态前端资源
 Nuxt 模板把 `glob` 与 `minimatch` override 写入 `pnpm-workspace.yaml`，兼容 pnpm 11
 与后续版本把项目设置迁出 `package.json` 的配置变化。
 
+## 共享 SDK 缓存
+
+初始化器下载的 Windows SDK 与 Android Maven 归档会按版本缓存到用户目录
+`%LOCALAPPDATA%/Kasumi/Cache/releases/v<version>/`（可用 `KASUMI_CACHE_DIR` 或
+`--cache-dir <dir>` 覆盖）。后续创建项目时优先校验并复用缓存归档，只有缺失或 SHA-256
+校验失败时才重新下载；发布元数据下载失败时可回退到同版本缓存清单，避免网络抖动阻塞
+初始化。缓存目录不可写时自动回退到项目临时目录，不改变现有创建流程与参数。
 ## 命令选项
 
 ```text
@@ -91,6 +98,7 @@ Nuxt 模板把 `glob` 与 `minimatch` override 写入 `pnpm-workspace.yaml`，�
 --yes                     使用默认应用名和默认模板，不显示交互提示
 --kasumi-version <ver>    Kasumi 版本，默认与 create-kasumi 一致
 --release-base-url <url>  覆盖 Release 下载地址
+--cache-dir <dir>        共享 SDK 缓存目录，默认使用用户缓存目录
 ```
 
 生成后的项目保持一份根 `package.json`：

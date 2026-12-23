@@ -46,9 +46,18 @@ Windows 开发宿主使用独立目录 `.ksm/dev/windows/`，WebView2 用户数�
 可执行文件。前端文件仍由 Vite、Next.js 或 Nuxt 的开发服务器热更新，不触发原生重建。
 
 CLI 把 CMake 配置参数与 `CMakeCache.txt` 对照，缓存一致时直接执行增量构建。vcpkg
-安装目录固定在 `.ksm/vcpkg/installed/`，下载和二进制包分别复用
-`.ksm/vcpkg/downloads/` 与 `.ksm/vcpkg/archives/`。依赖只在首次配置或清单变化时安装，
-后续启动不会重复拉取。
+安装目录固定在 `.ksm/vcpkg/installed/`；下载缓存、二进制包缓存和 registry 缓存默认放在
+用户级共享目录 `%LOCALAPPDATA%/Kasumi/Cache/vcpkg/`（可用 `KASUMI_CACHE_DIR` 覆盖），
+不同项目复用同一份工具与已编译依赖，只有缺失、版本不匹配或校验失败时才重新下载。共享
+缓存不可写时自动回退到项目内 `.ksm/vcpkg/`。
+
+首次使用共享缓存时会自动发现并复用已有资源：同机其他 Kasumi 项目的
+`.ksm/vcpkg/downloads` 与 `.ksm/vcpkg/archives`、当前项目遗留缓存、`VCPKG_ROOT/downloads`
+以及 Visual Studio 自带 vcpkg 的 `downloads`。可通过 `KASUMI_VCPKG_SEED_DIRS`（分号分隔）
+追加自定义下载目录。vcpkg 下载工具时先按文件名与 SHA512 在 seed 目录中查找并硬链接或复制，
+命中后不再请求网络；网络下载增加默认 15 秒无数据停滞超时（`KASUMI_VCPKG_STALL_TIMEOUT_MS`）
+和 10 分钟总超时（`KASUMI_VCPKG_TIMEOUT_MS`），避免镜像不可达时长时间卡住。依赖只在首次
+配置或清单变化时安装，后续启动不会重复拉取。
 
 开发进程记录在 `.ksm/dev/state.json`。下一次 `ksm dev` 会先清理本项目遗留的 Windows
 宿主和占用 `5173` 端口的项目开发服务器，避免旧进程锁住 EXE 或让新 Vite 实例误连旧
@@ -64,8 +73,8 @@ CLI 把 CMake 配置参数与 `CMakeCache.txt` 对照，缓存一致时直接执
 Windows SDK 的 CMake package 依赖 `nlohmann-json` 与 `unofficial-webview2`。CLI
 依次从 `CMAKE_TOOLCHAIN_FILE`、`VCPKG_ROOT` 和 Visual Studio 自带的 vcpkg 中查找
 toolchain，并按项目内的 `windows/vcpkg.json` 安装依赖。vcpkg 的 registries、二进制
-缓存和下载缓存都放在项目 `.ksm/vcpkg/` 下，避免用户目录的加密或权限设置导致
-registry cache 创建失败。
+缓存和下载缓存优先使用用户级共享缓存；若用户目录因加密或权限不可写，自动回退到项目
+`.ksm/vcpkg/`，不会阻塞构建。
 
 Windows 批处理入口统一交给 `cmd.exe` 启动，因此 pnpm、Gradle Wrapper 等项目脚本
 不依赖 Node 的 `shell` 选项。Android 构建优先使用项目自带 Wrapper，只有 Wrapper

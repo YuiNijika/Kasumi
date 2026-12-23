@@ -76,7 +76,8 @@ export async function run(argv) {
         projectDirectory: destination,
         platforms,
         version: kasumiVersion,
-        releaseBaseUrl: options.releaseBaseUrl
+        releaseBaseUrl: options.releaseBaseUrl,
+        cacheDirectory: options.cacheDirectory
       });
     }
     if (options.install) {
@@ -183,6 +184,7 @@ Options:
   --force                    Allow writing into a non-empty directory
   --kasumi-version <ver>     Kasumi release version, default ${DEFAULT_RELEASE_VERSION}
   --release-base-url <url>   Override the release download base URL
+  --cache-dir <dir>          Shared SDK cache directory (default: user cache)
   -h, --help                 Show this help
   -v, --version              Show the create-kasumi version`);
 }

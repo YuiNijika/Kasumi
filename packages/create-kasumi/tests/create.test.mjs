@@ -52,6 +52,10 @@ test('parseArgs selects both platforms by default', () => {
 test('parseArgs supports short help and version flags', () => {
   assert.equal(parseArgs(['-h']).help, true);
   assert.equal(parseArgs(['-v']).version, true);
+  assert.equal(
+    parseArgs(['my-app', '--cache-dir', 'cache-root']).cacheDirectory,
+    'cache-root'
+  );
 });
 
 test('parseArgs supports source-only and single-platform initialization', () => {
