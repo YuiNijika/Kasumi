@@ -17,9 +17,13 @@ import type {
   KSMHttpCookiesGetResult,
   KSMHttpCookiesSetArgs,
   KSMHttpDownloadResult,
+  KSMHttpGetJsonArgs,
+  KSMHttpJsonRequestArgs,
+  KSMHttpJsonResponse,
   KSMHttpMethod,
-  KSMHttpRequestArgs,
+  KSMHttpPostJsonArgs,
   KSMHttpRequestBody,
+  KSMHttpRequestArgs,
   KSMHttpResponse,
   KSMHttpResponseMode,
   KSMHttpTransferCancelArgs,
@@ -28,7 +32,8 @@ import type {
   KSMHttpTransferFailedPayload,
   KSMHttpTransferProgressPayload,
   KSMHttpTransferStartArgs,
-  KSMHttpTransferStartResult
+  KSMHttpTransferStartResult,
+  KSMJsonValue
 } from '../bridge/types.js';
 
 const DOWNLOAD_TIMEOUT_MS = 120000;
@@ -161,6 +166,42 @@ export function request(args: KSMHttpRequestArgs): Promise<KSMHttpResponse> {
     args,
     args.timeoutMs ?? REQUEST_TIMEOUT_MS
   );
+}
+
+export async function requestJson<T = KSMJsonValue>(
+  args: KSMHttpJsonRequestArgs
+): Promise<KSMHttpJsonResponse<T>> {
+  const response = await request({ ...args, response: 'json' });
+  if (response.body.kind !== 'json') {
+    throw new Error(
+      `http.requestJson expected a JSON response (status ${response.status}).`
+    );
+  }
+  return {
+    status: response.status,
+    headers: response.headers,
+    data: response.body.value as T
+  };
+}
+
+export function getJson<T = KSMJsonValue>(
+  args: KSMHttpGetJsonArgs
+): Promise<KSMHttpJsonResponse<T>> {
+  return requestJson<T>({ ...args, method: 'GET' });
+}
+
+export function postJson<T = KSMJsonValue>(
+  args: KSMHttpPostJsonArgs
+): Promise<KSMHttpJsonResponse<T>> {
+  return requestJson<T>({
+    url: args.url,
+    method: 'POST',
+    ...(args.headers === undefined ? {} : { headers: args.headers }),
+    body: args.value === undefined
+      ? { kind: 'empty' }
+      : { kind: 'json', value: args.value },
+    ...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs })
+  });
 }
 
 export function startTransfer(

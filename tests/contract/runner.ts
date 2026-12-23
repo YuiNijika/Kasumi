@@ -14,6 +14,7 @@ import { runPathGuardCases } from './cases/path-guard.test';
 import { runTimeoutCases } from './cases/timeout.test';
 import { runBuiltInApiCases } from './cases/built-in-api.test';
 import { expectError } from './helpers';
+import { runEnhancedApiCases } from './cases/enhanced-api.test';
 
 export async function runContractSuite(adapter: ContractAdapter): Promise<void> {
   const ping = await adapter.invoke<{ pong: boolean }>('ping', {});
@@ -100,6 +101,7 @@ export async function runContractSuite(adapter: ContractAdapter): Promise<void> 
   runPathGuardCases();
   await runFsCases(adapter);
   await runBuiltInApiCases(adapter, capabilities.platform);
+  await runEnhancedApiCases();
   await runLifecycleCases(adapter);
   await runMessageLimitCase(adapter);
   await runTimeoutCases();

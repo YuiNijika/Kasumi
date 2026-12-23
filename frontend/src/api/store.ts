@@ -31,3 +31,13 @@ export function clear(): Promise<{ cleared: true }> {
 export function keys(): Promise<{ keys: string[] }> {
   return KSM.invoke('store.keys', {});
 }
+
+export async function getOrDefault<T extends KSMJsonValue>(args: {
+  key: string;
+  defaultValue: T;
+}): Promise<T> {
+  assertStoreKey(args.key);
+  assertJsonValue(args.defaultValue, 'defaultValue');
+  const result = await get({ key: args.key });
+  return result.found ? (result.value as T) : args.defaultValue;
+}

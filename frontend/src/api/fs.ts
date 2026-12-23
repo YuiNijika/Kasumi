@@ -2,6 +2,7 @@ import { KSM } from '../bridge/ksm.js';
 import {
   assertBoolean,
   assertInteger,
+  assertJsonValue,
   assertScopeId,
   assertString,
   assertStringArray,
@@ -15,6 +16,7 @@ import type {
   KSMFileMetadata,
   KSMFsWalkArgs,
   KSMFsWalkResult,
+  KSMJsonValue,
   KSMScopeReleaseArgs,
   KSMScopeReleaseResult
 } from '../bridge/types.js';
@@ -42,6 +44,38 @@ function assertDirectoryFilter(
 export function readText(args: { path: string }): Promise<string | { file: string }> {
   assertVirtualPath(args.path);
   return KSM.invoke('fs.readText', args);
+}
+
+export async function readJson<T = KSMJsonValue>(
+  args: { path: string }
+): Promise<T> {
+  assertVirtualPath(args.path);
+  const result = await readText(args);
+  if (typeof result !== 'string') {
+    throw new TypeError('fs.readJson requires inline text content.');
+  }
+  try {
+    return JSON.parse(result) as T;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'invalid JSON';
+    throw new SyntaxError(`fs.readJson failed for ${args.path}: ${detail}`);
+  }
+}
+
+export function writeJson(args: {
+  path: string;
+  value: KSMJsonValue;
+  pretty?: boolean;
+}): Promise<{ written: boolean }> {
+  assertVirtualPath(args.path, true);
+  assertJsonValue(args.value, 'value');
+  if (args.pretty !== undefined) {
+    assertBoolean(args.pretty, 'pretty');
+  }
+  const content = args.pretty
+    ? JSON.stringify(args.value, null, 2)
+    : JSON.stringify(args.value);
+  return writeText({ path: args.path, content });
 }
 
 export function appendText(args: {
@@ -118,6 +152,10 @@ export function mkdir(
     assertBoolean(args.recursive, 'recursive');
   }
   return KSM.invoke('fs.mkdir', args);
+}
+
+export function ensureDir(args: { path: string }): Promise<{ created: boolean }> {
+  return mkdir({ path: args.path, recursive: true });
 }
 
 export function stat(args: { path: string }): Promise<KSMFileMetadata> {

@@ -3,6 +3,10 @@ export type {
   KSMHttpApi,
   KSMHttpCookie,
   KSMHttpDownloadResult,
+  KSMHttpGetJsonArgs,
+  KSMHttpJsonRequestArgs,
+  KSMHttpJsonResponse,
+  KSMHttpPostJsonArgs,
   KSMHttpRequestArgs,
   KSMHttpResponse,
   KSMHttpTransferProgressPayload

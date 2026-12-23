@@ -80,6 +80,12 @@ export interface KSMTransport {
 export interface KSMFsApi {
   readText(args: { path: string }): Promise<string | KSMFileHandle>;
   writeText(args: { path: string; content: string }): Promise<{ written: boolean }>;
+  readJson<T = KSMJsonValue>(args: { path: string }): Promise<T>;
+  writeJson(args: {
+    path: string;
+    value: KSMJsonValue;
+    pretty?: boolean;
+  }): Promise<{ written: boolean }>;
   appendText(args: { path: string; content: string }): Promise<{ written: boolean }>;
   copy(args: { from: string; to: string }): Promise<{ copied: boolean }>;
   move(args: { from: string; to: string }): Promise<{ moved: boolean }>;
@@ -89,6 +95,7 @@ export interface KSMFsApi {
   remove(args: { path: string }): Promise<{ removed: boolean }>;
   readDir(args: { path: string }): Promise<{ entries: KSMDirectoryEntry[] }>;
   mkdir(args: { path: string; recursive?: boolean }): Promise<{ created: boolean }>;
+  ensureDir(args: { path: string }): Promise<{ created: boolean }>;
   stat(args: { path: string }): Promise<KSMFileMetadata>;
   walk(args: KSMFsWalkArgs): Promise<KSMFsWalkResult>;
   scope: KSMFsScopeApi;
@@ -160,6 +167,15 @@ export interface KSMHttpApi {
     overwrite?: boolean;
   }): Promise<KSMHttpDownloadResult>;
   request(args: KSMHttpRequestArgs): Promise<KSMHttpResponse>;
+  requestJson<T = KSMJsonValue>(
+    args: KSMHttpJsonRequestArgs
+  ): Promise<KSMHttpJsonResponse<T>>;
+  getJson<T = KSMJsonValue>(
+    args: KSMHttpGetJsonArgs
+  ): Promise<KSMHttpJsonResponse<T>>;
+  postJson<T = KSMJsonValue>(
+    args: KSMHttpPostJsonArgs
+  ): Promise<KSMHttpJsonResponse<T>>;
   transfer: KSMHttpTransferApi;
   cookies: KSMHttpCookiesApi;
 }
@@ -189,6 +205,10 @@ export interface KSMStoreGetResult {
 
 export interface KSMStoreApi {
   get(args: { key: string }): Promise<KSMStoreGetResult>;
+  getOrDefault<T extends KSMJsonValue>(args: {
+    key: string;
+    defaultValue: T;
+  }): Promise<T>;
   set(args: { key: string; value: KSMJsonValue }): Promise<{ updated: true }>;
   delete(args: { key: string }): Promise<{ deleted: boolean }>;
   clear(): Promise<{ cleared: true }>;
@@ -411,6 +431,27 @@ export interface KSMHttpResponse {
   status: number;
   headers: KSMHttpHeader[];
   body: KSMHttpResponseBody;
+}
+
+export type KSMHttpJsonRequestArgs = Omit<KSMHttpRequestArgs, 'response'>;
+
+export interface KSMHttpGetJsonArgs {
+  url: string;
+  headers?: KSMHttpHeader[];
+  timeoutMs?: number;
+}
+
+export interface KSMHttpPostJsonArgs {
+  url: string;
+  value?: KSMJsonValue;
+  headers?: KSMHttpHeader[];
+  timeoutMs?: number;
+}
+
+export interface KSMHttpJsonResponse<T = KSMJsonValue> {
+  status: number;
+  headers: KSMHttpHeader[];
+  data: T;
 }
 
 export interface KSMHttpTransferStartArgs {

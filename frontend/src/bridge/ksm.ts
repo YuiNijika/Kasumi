@@ -8,6 +8,9 @@ import {
 import { KSM_PLANNED_COMMANDS, KSM_PLANNED_EVENTS } from './planned.js';
 import {
   request as requestHttp,
+  requestJson as requestHttpJson,
+  getJson as getHttpJson,
+  postJson as postHttpJson,
   startTransfer as startHttpTransfer,
   cancelTransfer as cancelHttpTransfer,
   getCookies as getHttpCookies,
@@ -18,9 +21,13 @@ import {
   onTransferFailed as onHttpTransferFailed
 } from '../api/http.js';
 import {
+  readJson as readFsJson,
+  writeJson as writeFsJson,
+  ensureDir as ensureFsDir,
   walk as walkFs,
   releaseScope as releaseFsScope
 } from '../api/fs.js';
+import { getOrDefault as getStoreOrDefault } from '../api/store.js';
 import {
   message as showDialogMessage,
   confirm as confirmDialog,
@@ -207,6 +214,9 @@ export class KSM {
       assertVirtualPath(args.path);
       return KSM.invoke('fs.readText', args);
     },
+    readJson: (args) => readFsJson(args),
+    writeJson: (args) => writeFsJson(args),
+    ensureDir: (args) => ensureFsDir(args),
     appendText: (args): Promise<{ written: boolean }> => {
       assertVirtualPath(args.path, true);
       assertString(args.content, 'content');
@@ -292,6 +302,9 @@ export class KSM {
       return KSM.invoke('http.download', args, 120000);
     },
     request: (args) => requestHttp(args),
+    requestJson: (args) => requestHttpJson(args),
+    getJson: (args) => getHttpJson(args),
+    postJson: (args) => postHttpJson(args),
     transfer: {
       start: (args) => startHttpTransfer(args),
       cancel: (args) => cancelHttpTransfer(args),
@@ -435,6 +448,7 @@ export class KSM {
       assertStoreKey(args.key);
       return KSM.invoke('store.get', args);
     },
+    getOrDefault: (args) => getStoreOrDefault(args),
     set: (args): Promise<{ updated: true }> => {
       assertStoreKey(args.key);
       assertJsonValue(args.value, 'value');
