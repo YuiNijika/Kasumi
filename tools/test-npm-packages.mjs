@@ -24,6 +24,7 @@ const packages = [
   'kasumi-plugin-notification',
   'kasumi-plugin-window',
   'kasumi-plugin-http',
+  'kasumi-plugin-crpc',
   'kasumi-plugin-shell',
   'kasumi-plugin-device',
   'kasumi-plugin-sql',

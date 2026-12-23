@@ -70,6 +70,7 @@ object KSMGeneratedContract {
         "os.getInfo",
         "log.write",
         "app.exit",
+        "crpc.request",
         "http.request",
         "http.transfer.start",
         "http.transfer.cancel",
@@ -180,6 +181,7 @@ object KSMGeneratedContract {
         "os.getInfo",
         "log.write",
         "app.exit",
+        "crpc.request",
         "http.request",
         "http.transfer.start",
         "http.transfer.cancel",
@@ -356,6 +358,7 @@ object KSMGeneratedContract {
         "globalShortcut",
         "tray",
         "http.request",
+        "crpc.request",
         "http.cookies",
         "http.transfer",
         "media.read",
@@ -391,6 +394,7 @@ object KSMGeneratedContract {
         "tray",
         "media",
         "audio",
+        "crpc",
         "mediaSession"
     )
 
@@ -918,6 +922,25 @@ object KSMGeneratedContract {
       "audio.error"
     ]
   },
+  "crpc": {
+    "name": "cRPC",
+    "version": "1.0.0",
+    "description": "Encrypted frontend-to-C++ backend request mode.",
+    "frontendPackage": "kasumi-plugin-crpc",
+    "platforms": [
+      "windows"
+    ],
+    "permissions": [
+      "crpc.request"
+    ],
+    "defaultPermissions": [
+      "crpc.request"
+    ],
+    "commands": [
+      "crpc.request"
+    ],
+    "events": []
+  },
   "mediaSession": {
     "name": "Media Session",
     "version": "1.5.0",
@@ -1089,6 +1112,9 @@ object KSMGeneratedContract {
             "audio.volume.set",
             "audio.state.get"
         ),
+        "crpc" to listOf(
+            "crpc.request"
+        ),
         "mediaSession" to listOf(
             "mediaSession.update",
             "mediaSession.clear"
@@ -1142,6 +1168,7 @@ object KSMGeneratedContract {
             "audio.stateChanged",
             "audio.error"
         ),
+        "crpc" to emptyList(),
         "mediaSession" to listOf(
             "mediaSession.command"
         )
@@ -1336,6 +1363,9 @@ object KSMGeneratedContract {
         ),
         "app.exit" to listOf(
             "window.control"
+        ),
+        "crpc.request" to listOf(
+            "crpc.request"
         ),
         "http.request" to listOf(
             "http.request"
@@ -2328,6 +2358,59 @@ object KSMGeneratedContract {
     "type": "object",
     "properties": {},
     "required": [],
+    "additionalProperties": false
+  },
+  "crpc.request": {
+    "type": "object",
+    "properties": {
+      "method": {
+        "type": "string",
+        "enum": [
+          "GET",
+          "POST"
+        ]
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "headers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "body": {
+        "type": [
+          "object",
+          "array",
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      },
+      "timeoutMs": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "path"
+    ],
     "additionalProperties": false
   },
   "http.request": {

@@ -605,6 +605,28 @@
             }
           }
         },
+        "cRPC": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Encrypted frontend-to-C++ backend request mode on Windows.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Enable crpc.request and route requests through the C++ cRPC backend."
+            },
+            "baseUrl": {
+              "type": "string",
+              "pattern": "^https://[^\\s]+$",
+              "description": "HTTPS base URL used by the cRPC backend."
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Base64 encoded 32-byte AES-256 key used for AES-GCM envelopes."
+            }
+          }
+        },
         "tray": {
           "type": "object",
           "additionalProperties": false,

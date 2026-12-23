@@ -22,6 +22,7 @@
 | `src/plugins/ksm_notification_plugin.h` | 通知命令插件 |
 | `src/plugins/ksm_window_plugin.h` | 窗口命令插件 |
 | `src/plugins/ksm_http_plugin.h` | HTTPS 下载命令插件 |
+| `src/plugins/ksm_crpc_plugin.h` | cRPC 加密后端请求插件（WinHTTP + AES-256-GCM） |
 | `src/plugins/ksm_shell_plugin.h` | 外部链接命令插件 |
 | `src/plugins/ksm_sql_plugin.h` | SQL 命令插件与宿主驱动分发 |
 | `src/plugins/ksm_path_plugin.h` | 虚拟路径命令插件 |
@@ -203,6 +204,25 @@ KSMCrashHandler::Install(options);
 直接使用 CMake 时对应布尔缓存变量是 `KASUMI_CRASH_ENABLED`、`KASUMI_CRASH_DIALOG` 与
 `KASUMI_CRASH_STACK_TRACE`（`ON`/`OFF`）。`--smoke-test` 会自动关闭崩溃对话框，避免
 自动化测试挂起。`KSMCrashHandler::Uninstall()` 可恢复安装前的处理器。
+
+### cRPC 模式
+
+`windows.cRPC` 启用后，前端通过 `KSM.crpc.request` 调用 `crpc.request`，由 C++ 后端
+`KSMCRpcPlugin` 统一处理加密与 HTTP 请求，前端只接触明文 JSON。
+
+| 字段 | 说明 |
+| --- | --- |
+| `enabled` | 是否启用 cRPC 模式，默认 `false` |
+| `baseUrl` | HTTPS 基址，请求发送到 `baseUrl + path` |
+| `key` | base64 编码的 32 字节 AES-256 密钥 |
+
+启用时需要在 `windows.permissions` 加入 `crpc.request`，并在 CMake 中传入
+`KASUMI_CRPC_ENABLED`、`KASUMI_CRPC_BASE_URL`、`KASUMI_CRPC_KEY`。请求使用 POST，
+请求与响应体均为 `{"v":1,"iv":"<base64 12B>","data":"<base64 ciphertext+tag>"}`
+信封（AAD 为 `kasumi-crpc-v1`），明文 JSON 为
+`{"v":1,"method":"GET|POST","path":"...","headers":[...],"body":...}`；响应解密后
+返回 `{ status, headers, data }`。未启用或缺少配置时命令返回 `NOT_SUPPORTED`，权限
+不足返回 `PERMISSION_DENIED`。
 
 ### 应用图标
 

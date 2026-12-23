@@ -1025,3 +1025,28 @@ export interface KSMExtensionsApi {
     listener: (payload: TPayload) => void
   ): () => void;
 }
+
+export interface KSMCRpcHeader {
+  name: string;
+  value: string;
+}
+
+export interface KSMCRpcRequestArgs {
+  method?: 'GET' | 'POST';
+  path: string;
+  headers?: KSMCRpcHeader[];
+  body?: KSMJsonValue;
+  timeoutMs?: number;
+}
+
+export interface KSMCRpcResponse<T = KSMJsonValue> {
+  status: number;
+  headers: KSMCRpcHeader[];
+  data: T;
+}
+
+export interface KSMCRpcApi {
+  request<T = KSMJsonValue>(
+    args: KSMCRpcRequestArgs
+  ): Promise<KSMCRpcResponse<T>>;
+}

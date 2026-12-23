@@ -602,6 +602,7 @@ function parsePlatform(
     allowedFields.add('errorPage');
     allowedFields.add('loading');
     allowedFields.add('crash');
+    allowedFields.add('cRPC');
   }
   if (webviewConfig !== undefined) {
     allowedFields.add('webview');
@@ -725,6 +726,7 @@ function parsePlatform(
     );
     result.loading = parseLoading(value.loading, `${location}.loading`);
     result.crash = parseCrash(value.crash, `${location}.crash`);
+    result.cRPC = parseCrpc(value.cRPC, `${location}.cRPC`);
   }
   if (webviewConfig !== undefined) {
     result.webview = webviewConfig;
@@ -1117,6 +1119,68 @@ function parseCrash(value, location) {
       throw new ConfigError(`${location}.${key} must be a boolean.`);
     }
     result[key] = value[key];
+  }
+  return result;
+}
+
+function parseCrpc(value, location) {
+  const result = {
+    enabled: false,
+    baseUrl: '',
+    key: ''
+  };
+  if (value === undefined) {
+    return result;
+  }
+  if (!isObject(value)) {
+    throw new ConfigError(`${location} must be an object.`);
+  }
+  rejectUnknown(value, new Set(['enabled', 'baseUrl', 'key']), location);
+  if ('enabled' in value) {
+    if (typeof value.enabled !== 'boolean') {
+      throw new ConfigError(`${location}.enabled must be a boolean.`);
+    }
+    result.enabled = value.enabled;
+  }
+  if ('baseUrl' in value) {
+    if (typeof value.baseUrl !== 'string' || value.baseUrl.length === 0) {
+      throw new ConfigError(`${location}.baseUrl must be a non-empty string.`);
+    }
+    let parsed;
+    try {
+      parsed = new URL(value.baseUrl);
+    } catch {
+      throw new ConfigError(`${location}.baseUrl must be a valid URL.`);
+    }
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      throw new ConfigError(
+        `${location}.baseUrl must be an HTTPS URL without credentials, query or hash.`
+      );
+    }
+    result.baseUrl = value.baseUrl.replace(/\/+$/, '');
+  }
+  if ('key' in value) {
+    if (
+      typeof value.key !== 'string' ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(value.key) ||
+      Buffer.from(value.key, 'base64').length !== 32
+    ) {
+      throw new ConfigError(
+        `${location}.key must be a base64 encoded 32-byte key.`
+      );
+    }
+    result.key = value.key;
+  }
+  if (result.enabled && (!result.baseUrl || !result.key)) {
+    throw new ConfigError(
+      `${location}.baseUrl and key are required when cRPC is enabled.`
+    );
   }
   return result;
 }

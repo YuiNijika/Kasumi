@@ -1,11 +1,13 @@
 import { KSMBus, MAX_REQUEST_TIMEOUT_MS } from './bus.js';
 import { KSMWebMessageTransport } from './transport.js';
+import type { KSMCRpcApi } from './types.js';
 import {
   extensionJsonValue,
   matchesSchema,
   validateExtensionContract
 } from './extension-contract.js';
 import { KSM_PLANNED_COMMANDS, KSM_PLANNED_EVENTS } from './planned.js';
+import { request as requestCrpc } from '../api/crpc.js';
 import {
   request as requestHttp,
   requestJson as requestHttpJson,
@@ -291,6 +293,9 @@ export class KSM {
   };
   public static readonly permission: KSMPermissionApi = {
     request: (permission): Promise<{ granted: boolean }> => KSM.invoke('permission.request', { permission })
+  };
+  public static readonly crpc: KSMCRpcApi = {
+    request: (args) => requestCrpc(args)
   };
   public static readonly http: KSMHttpApi = {
     download: (args): Promise<KSMHttpDownloadResult> => {

@@ -10,6 +10,7 @@
 #include "../generated/contract.h"
 #include "../platform/ksm_host_services.h"
 #include "../plugins/ksm_capability_plugin.h"
+#include "../plugins/ksm_crpc_plugin.h"
 #include "../plugins/ksm_clipboard_plugin.h"
 #include "../plugins/ksm_dialog_plugin.h"
 #include "../plugins/ksm_filesystem_plugin.h"
@@ -111,6 +112,7 @@ KSMDefaultFrameworkPlugins(
              std::make_shared<KSMNotificationPlugin>(),
              std::make_shared<KSMWindowPlugin>(),
              std::make_shared<KSMHttpPlugin>(),
+             std::make_shared<KSMCRpcPlugin>(),
              std::make_shared<KSMShellPlugin>(),
              std::make_shared<KSMSqlPlugin>(),
              std::make_shared<KSMPathPlugin>(),

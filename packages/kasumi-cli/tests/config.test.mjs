@@ -1289,6 +1289,81 @@ test('rejects invalid Windows crash handler configuration', async () => {
   }
 });
 
+test('accepts Windows cRPC configuration', async () => {
+  const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'kasumi-cli-test-'));
+  try {
+    const key = Buffer.alloc(32, 1).toString('base64');
+    await writeFile(
+      path.join(temporaryRoot, 'kasumi.config.json'),
+      JSON.stringify({
+        windows: {
+          packageName: 'sample-app',
+          version: '0.1.0',
+          commands: ['ping', 'capabilities.query'],
+          cRPC: {
+            enabled: true,
+            baseUrl: 'https://api.example.com/',
+            key
+          }
+        },
+        android: {
+          packageName: 'dev.kasumi.sample',
+          version: '0.1.0',
+          commands: ['ping', 'capabilities.query']
+        }
+      }),
+      'utf8'
+    );
+    const config = await readConfig(temporaryRoot, 'kasumi.config.json');
+    assert.deepEqual(config.windows.cRPC, {
+      enabled: true,
+      baseUrl: 'https://api.example.com',
+      key
+    });
+  } finally {
+    await rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test('rejects invalid Windows cRPC configuration', async () => {
+  const key = Buffer.alloc(32, 1).toString('base64');
+  const invalidCrpcs = [
+    { enabled: true, baseUrl: 'http://api.example.com', key },
+    { enabled: true, baseUrl: 'https://api.example.com' },
+    { enabled: true, baseUrl: 'https://api.example.com', key: 'short' },
+    { enabled: 'yes' },
+    { unknown: true }
+  ];
+  for (const cRPC of invalidCrpcs) {
+    const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'kasumi-cli-test-'));
+    try {
+      await writeFile(
+        path.join(temporaryRoot, 'kasumi.config.json'),
+        JSON.stringify({
+          windows: {
+            packageName: 'sample-app',
+            version: '0.1.0',
+            commands: ['ping', 'capabilities.query'],
+            cRPC
+          },
+          android: {
+            packageName: 'dev.kasumi.sample',
+            version: '0.1.0',
+            commands: ['ping', 'capabilities.query']
+          }
+        }),
+        'utf8'
+      );
+      await assert.rejects(
+        readConfig(temporaryRoot, 'kasumi.config.json'),
+        /cRPC|base64|HTTPS|boolean|unknown fields/
+      );
+    } finally {
+      await rm(temporaryRoot, { recursive: true, force: true });
+    }
+  }
+});
+
 test('rejects an invalid WebView2 fallback background color', async () => {
   const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'kasumi-cli-test-'));
   try {

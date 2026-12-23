@@ -23,6 +23,7 @@ export * as app from './api/app.js';
 export * as appInstance from './api/appInstance.js';
 export * as audio from './api/audio.js';
 export * as clipboard from './api/clipboard.js';
+export * as crpc from './api/crpc.js';
 export * as deepLinks from './api/deepLinks.js';
 export * as device from './api/device.js';
 export * as devtools from './api/devtools.js';
@@ -67,6 +68,10 @@ export type {
   KSMAudioVolumeArgs,
   KSMCapabilities,
   KSMClipboardApi,
+  KSMCRpcApi,
+  KSMCRpcHeader,
+  KSMCRpcRequestArgs,
+  KSMCRpcResponse,
   KSMDeepLink,
   KSMDeepLinkReceivedPayload,
   KSMDeepLinksApi,

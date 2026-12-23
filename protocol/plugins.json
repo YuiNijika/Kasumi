@@ -536,6 +536,25 @@
         "audio.error"
       ]
     },
+    "crpc": {
+      "name": "cRPC",
+      "version": "1.0.0",
+      "description": "Encrypted frontend-to-C++ backend request mode.",
+      "frontendPackage": "kasumi-plugin-crpc",
+      "platforms": [
+        "windows"
+      ],
+      "permissions": [
+        "crpc.request"
+      ],
+      "defaultPermissions": [
+        "crpc.request"
+      ],
+      "commands": [
+        "crpc.request"
+      ],
+      "events": []
+    },
     "mediaSession": {
       "name": "Media Session",
       "version": "1.5.0",

@@ -97,6 +97,10 @@
     "./tray": {
       "types": "./dist/api/tray.d.ts",
       "import": "./dist/api/tray.js"
+    },
+    "./crpc": {
+      "types": "./dist/api/crpc.d.ts",
+      "import": "./dist/api/crpc.js"
     }
   },
   "files": [

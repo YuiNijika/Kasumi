@@ -33,6 +33,12 @@ importers:
         specifier: workspace:^
         version: link:../kasumi-bridge
 
+  packages/kasumi-plugin-crpc:
+    dependencies:
+      kasumi-bridge:
+        specifier: workspace:^
+        version: link:../kasumi-bridge
+
   packages/kasumi-plugin-device:
     dependencies:
       kasumi-bridge:

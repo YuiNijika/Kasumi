@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import tempfile
 import unittest
@@ -243,6 +244,71 @@ class KasumiConfigTest(unittest.TestCase):
                 with self.assertRaisesRegex(
                     ConfigError,
                     "crash|boolean|unknown fields",
+                ):
+                    load_config(path)
+
+    def test_accepts_windows_crpc_configuration(self) -> None:
+        key = base64.b64encode(b"\x01" * 32).decode("ascii")
+        path = self.write_config(
+            {
+                "windows": {
+                    "packageName": "kasumi-win32-example",
+                    "version": "1.2.3",
+                    "commands": ["ping", "capabilities.query"],
+                    "cRPC": {
+                        "enabled": True,
+                        "baseUrl": "https://api.example.com/",
+                        "key": key,
+                    },
+                },
+                "android": {
+                    "packageName": "dev.kasumi.example",
+                    "version": "1.2.3",
+                    "commands": ["ping", "capabilities.query"],
+                },
+            }
+        )
+
+        config = load_config(path)
+
+        self.assertEqual(
+            config.windows.crpc,
+            {
+                "enabled": True,
+                "baseUrl": "https://api.example.com",
+                "key": key,
+            },
+        )
+
+    def test_rejects_invalid_windows_crpc_configuration(self) -> None:
+        key = base64.b64encode(b"\x01" * 32).decode("ascii")
+        invalid_crpcs = (
+            {"enabled": True, "baseUrl": "http://api.example.com", "key": key},
+            {"enabled": True, "baseUrl": "https://api.example.com"},
+            {"enabled": True, "baseUrl": "https://api.example.com", "key": "short"},
+            {"enabled": "yes"},
+            {"unknown": True},
+        )
+        for crpc in invalid_crpcs:
+            with self.subTest(crpc=crpc):
+                path = self.write_config(
+                    {
+                        "windows": {
+                            "packageName": "kasumi-win32-example",
+                            "version": "1.2.3",
+                            "commands": ["ping", "capabilities.query"],
+                            "cRPC": crpc,
+                        },
+                        "android": {
+                            "packageName": "dev.kasumi.example",
+                            "version": "1.2.3",
+                            "commands": ["ping", "capabilities.query"],
+                        },
+                    }
+                )
+                with self.assertRaisesRegex(
+                    ConfigError,
+                    "cRPC|base64|HTTPS|boolean|unknown fields",
                 ):
                     load_config(path)
 

@@ -231,6 +231,18 @@
         }
       }
     },
+    "crpc.request": {
+      "type": "object",
+      "description": "Send AES-256-GCM encrypted requests through the C++ cRPC backend.",
+      "required": [
+        "description"
+      ],
+      "properties": {
+        "description": {
+          "type": "string"
+        }
+      }
+    },
     "http.cookies": {
       "type": "object",
       "description": "Read and write isolated HTTP cookie jars.",

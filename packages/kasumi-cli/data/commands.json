@@ -19,6 +19,7 @@
     "globalShortcut",
     "tray",
     "http.request",
+    "crpc.request",
     "http.cookies",
     "http.transfer",
     "media.read",
@@ -97,6 +98,7 @@
     "os.getInfo",
     "log.write",
     "app.exit",
+    "crpc.request",
     "http.request",
     "http.transfer.start",
     "http.transfer.cancel",
@@ -1150,6 +1152,25 @@
         "audio.stateChanged",
         "audio.error"
       ]
+    },
+    "crpc": {
+      "name": "cRPC",
+      "version": "1.0.0",
+      "description": "Encrypted frontend-to-C++ backend request mode.",
+      "frontendPackage": "kasumi-plugin-crpc",
+      "platforms": [
+        "windows"
+      ],
+      "permissions": [
+        "crpc.request"
+      ],
+      "defaultPermissions": [
+        "crpc.request"
+      ],
+      "commands": [
+        "crpc.request"
+      ],
+      "events": []
     },
     "mediaSession": {
       "name": "Media Session",

@@ -135,6 +135,9 @@ export async function buildWindows(projectRoot, config, options = {}) {
     `-DKASUMI_CRASH_ENABLED=${config.crash?.enabled === false ? 'OFF' : 'ON'}`,
     `-DKASUMI_CRASH_DIALOG=${config.crash?.dialog === false ? 'OFF' : 'ON'}`,
     `-DKASUMI_CRASH_STACK_TRACE=${config.crash?.stackTrace === false ? 'OFF' : 'ON'}`,
+    `-DKASUMI_CRPC_ENABLED=${config.cRPC?.enabled ? 'ON' : 'OFF'}`,
+    `-DKASUMI_CRPC_BASE_URL=${config.cRPC?.baseUrl ?? ''}`,
+    `-DKASUMI_CRPC_KEY=${config.cRPC?.key ?? ''}`,
     `-DKASUMI_EXTERNAL_WEB=${options.externalWeb ? 'ON' : 'OFF'}`,
     `-DKASUMI_BUNDLE_WEBVIEW2_LOADER=${options.bundleWebview2Loader ? 'ON' : 'OFF'}`
   ];

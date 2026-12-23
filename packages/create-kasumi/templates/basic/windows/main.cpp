@@ -17,6 +17,7 @@
 #include <kasumi/platform/ksm_window_frame.h>
 #include <kasumi/platform/ksm_webview2_host.h>
 #include <kasumi/platform/ksm_win32_resource_provider.h>
+#include <kasumi/plugins/ksm_crpc_plugin.h>
 
 #include "app_plugins.h"
 
@@ -265,6 +266,20 @@ KSMCrashHandlerOptions ConfiguredCrashOptions() {
   return options;
 }
 
+KSMCRpcOptions ConfiguredCrpcOptions() {
+  KSMCRpcOptions options;
+#if defined(KASUMI_CRPC_ENABLED)
+  options.enabled = KASUMI_CRPC_ENABLED != 0;
+#endif
+#if defined(KASUMI_CRPC_BASE_URL)
+  options.base_url = KASUMI_CRPC_BASE_URL;
+#endif
+#if defined(KASUMI_CRPC_KEY)
+  options.key = KASUMI_CRPC_KEY;
+#endif
+  return options;
+}
+
 int ConfiguredWindowWidth() {
 #if defined(KASUMI_WINDOW_WIDTH)
   return KASUMI_WINDOW_WIDTH > 0 ? KASUMI_WINDOW_WIDTH : 1080;
@@ -348,6 +363,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
     crash_options.dialog = false;
   }
   KSMCrashHandler::Install(crash_options);
+  ConfigureKSMCRpc(ConfiguredCrpcOptions());
   const bool dev_mode = HasCommandLineFlag(L"--dev");
   const auto requested_url = CommandLineValue(L"--url");
   const std::wstring start_url =

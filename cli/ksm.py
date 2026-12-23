@@ -553,6 +553,12 @@ def build_windows_example(
         f"{'ON' if (config.windows.crash or {}).get('dialog', True) else 'OFF'}",
         "-DKASUMI_CRASH_STACK_TRACE="
         f"{'ON' if (config.windows.crash or {}).get('stackTrace', True) else 'OFF'}",
+        "-DKASUMI_CRPC_ENABLED="
+        f"{'ON' if (config.windows.crpc or {}).get('enabled', False) else 'OFF'}",
+        "-DKASUMI_CRPC_BASE_URL="
+        f"{(config.windows.crpc or {}).get('baseUrl', '')}",
+        "-DKASUMI_CRPC_KEY="
+        f"{(config.windows.crpc or {}).get('key', '')}",
         f"-DKASUMI_APP_ICON={window_icon.as_posix() if window_icon else ''}",
         f"-DKASUMI_TRAY_ICON={tray_icon.as_posix() if tray_icon else ''}",
         *cmake_toolchain_arguments(

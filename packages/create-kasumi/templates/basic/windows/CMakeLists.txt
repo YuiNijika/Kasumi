@@ -146,6 +146,23 @@ option(
     "Include registers, call stack and loaded modules in crash logs"
     ON
 )
+option(
+    KASUMI_CRPC_ENABLED
+    "Enable cRPC encrypted backend request mode"
+    OFF
+)
+set(
+    KASUMI_CRPC_BASE_URL
+    ""
+    CACHE STRING
+    "cRPC backend HTTPS base URL"
+)
+set(
+    KASUMI_CRPC_KEY
+    ""
+    CACHE STRING
+    "cRPC AES-256 key as base64"
+)
 set(
     KASUMI_APP_ICON
     ""
@@ -386,6 +403,9 @@ target_compile_definitions(
         KASUMI_CRASH_ENABLED=$<BOOL:${KASUMI_CRASH_ENABLED}>
         KASUMI_CRASH_DIALOG=$<BOOL:${KASUMI_CRASH_DIALOG}>
         KASUMI_CRASH_STACK_TRACE=$<BOOL:${KASUMI_CRASH_STACK_TRACE}>
+        KASUMI_CRPC_ENABLED=$<BOOL:${KASUMI_CRPC_ENABLED}>
+        KASUMI_CRPC_BASE_URL="${KASUMI_CRPC_BASE_URL}"
+        KASUMI_CRPC_KEY="${KASUMI_CRPC_KEY}"
 )
 foreach(
     variable

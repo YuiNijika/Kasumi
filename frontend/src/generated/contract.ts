@@ -64,6 +64,7 @@ export const KSM_COMMANDS = [
   "os.getInfo",
   "log.write",
   "app.exit",
+  "crpc.request",
   "http.request",
   "http.transfer.start",
   "http.transfer.cancel",
@@ -173,6 +174,7 @@ export const KSM_WINDOWS_COMMANDS = [
   "os.getInfo",
   "log.write",
   "app.exit",
+  "crpc.request",
   "http.request",
   "http.transfer.start",
   "http.transfer.cancel",
@@ -346,6 +348,7 @@ export const KSM_PERMISSIONS = [
   "globalShortcut",
   "tray",
   "http.request",
+  "crpc.request",
   "http.cookies",
   "http.transfer",
   "media.read",
@@ -398,6 +401,7 @@ export const KSM_PLUGINS = [
   "tray",
   "media",
   "audio",
+  "crpc",
   "mediaSession"
 ] as const;
 export interface KSMPluginMetadata {
@@ -935,6 +939,25 @@ export const KSM_PLUGIN_METADATA: Readonly<Record<string, KSMPluginMetadata>> = 
       "audio.error"
     ]
   },
+  "crpc": {
+    "name": "cRPC",
+    "version": "1.0.0",
+    "description": "Encrypted frontend-to-C++ backend request mode.",
+    "frontendPackage": "kasumi-plugin-crpc",
+    "platforms": [
+      "windows"
+    ],
+    "permissions": [
+      "crpc.request"
+    ],
+    "defaultPermissions": [
+      "crpc.request"
+    ],
+    "commands": [
+      "crpc.request"
+    ],
+    "events": []
+  },
   "mediaSession": {
     "name": "Media Session",
     "version": "1.5.0",
@@ -1105,6 +1128,9 @@ export const KSM_PLUGIN_COMMANDS: Readonly<Record<string, readonly string[]>> = 
     "audio.volume.set",
     "audio.state.get"
   ],
+  "crpc": [
+    "crpc.request"
+  ],
   "mediaSession": [
     "mediaSession.update",
     "mediaSession.clear"
@@ -1157,6 +1183,7 @@ export const KSM_PLUGIN_EVENTS: Readonly<Record<string, readonly string[]>> = {
     "audio.stateChanged",
     "audio.error"
   ],
+  "crpc": [],
   "mediaSession": [
     "mediaSession.command"
   ]
@@ -1268,6 +1295,7 @@ export const KSM_COMMAND_PLUGINS: Readonly<Record<string, string>> = {
   "audio.seek": "audio",
   "audio.volume.set": "audio",
   "audio.state.get": "audio",
+  "crpc.request": "crpc",
   "mediaSession.update": "mediaSession",
   "mediaSession.clear": "mediaSession"
 };
@@ -1459,6 +1487,9 @@ export const KSM_COMMAND_PERMISSIONS: Readonly<Record<string, readonly string[]>
   ],
   "app.exit": [
     "window.control"
+  ],
+  "crpc.request": [
+    "crpc.request"
   ],
   "http.request": [
     "http.request"
@@ -2468,6 +2499,59 @@ const KSM_ARG_SCHEMAS: Readonly<Record<string, KSMValueSchema>> = {
     "type": "object",
     "properties": {},
     "required": [],
+    "additionalProperties": false
+  },
+  "crpc.request": {
+    "type": "object",
+    "properties": {
+      "method": {
+        "type": "string",
+        "enum": [
+          "GET",
+          "POST"
+        ]
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "headers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "body": {
+        "type": [
+          "object",
+          "array",
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      },
+      "timeoutMs": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "path"
+    ],
     "additionalProperties": false
   },
   "http.request": {

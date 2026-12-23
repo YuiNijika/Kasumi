@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import base64
 import re
+import urllib.parse
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
@@ -9,6 +11,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 
+_CRPC_KEY_PATTERN = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 SEMVER_PATTERN = re.compile(
     r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
     r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
@@ -87,6 +90,7 @@ class PlatformConfig:
     error_page: dict[str, str] | None = None
     loading: dict[str, str] | None = None
     crash: dict[str, bool] | None = None
+    crpc: dict[str, Any] | None = None
     tray: dict[str, Any] | None = None
     icons: dict[str, str] | None = None
     resources: tuple[str, ...] = ()
@@ -162,6 +166,7 @@ def _platform_config(
         allowed_fields.add("errorPage")
         allowed_fields.add("loading")
         allowed_fields.add("crash")
+        allowed_fields.add("cRPC")
         allowed_fields.add("window")
         allowed_fields.add("tray")
     if allow_webview:
@@ -317,6 +322,14 @@ def _platform_config(
             _parse_crash(
                 data.get("crash"),
                 f"{location}.crash",
+            )
+            if allow_decorations
+            else None
+        ),
+        crpc=(
+            _parse_crpc(
+                data.get("cRPC"),
+                f"{location}.cRPC",
             )
             if allow_decorations
             else None
@@ -683,6 +696,59 @@ def _parse_crash(value: Any, location: str) -> dict[str, bool]:
         if not isinstance(data[key], bool):
             raise ConfigError(f"{location}.{key} must be a boolean.")
         result[key] = data[key]
+    return result
+
+
+def _parse_crpc(value: Any, location: str) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "enabled": False,
+        "baseUrl": "",
+        "key": "",
+    }
+    if value is None:
+        return result
+    data = _expect_object(value, location)
+    _reject_unknown_keys(data, {"enabled", "baseUrl", "key"}, location)
+    if "enabled" in data:
+        if not isinstance(data["enabled"], bool):
+            raise ConfigError(f"{location}.enabled must be a boolean.")
+        result["enabled"] = data["enabled"]
+    if "baseUrl" in data:
+        base_url = _expect_string(data["baseUrl"], f"{location}.baseUrl")
+        parsed = urllib.parse.urlparse(base_url)
+        if (
+            parsed.scheme != "https"
+            or not parsed.netloc
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ConfigError(
+                f"{location}.baseUrl must be an HTTPS URL without credentials, query or hash."
+            )
+        result["baseUrl"] = base_url.rstrip("/")
+    if "key" in data:
+        key = _expect_string(data["key"], f"{location}.key")
+        if not _CRPC_KEY_PATTERN.fullmatch(key):
+            raise ConfigError(
+                f"{location}.key must be a base64 encoded 32-byte key."
+            )
+        try:
+            decoded = base64.b64decode(key, validate=True)
+        except Exception as error:
+            raise ConfigError(
+                f"{location}.key must be a base64 encoded 32-byte key."
+            ) from error
+        if len(decoded) != 32:
+            raise ConfigError(
+                f"{location}.key must be a base64 encoded 32-byte key."
+            )
+        result["key"] = key
+    if result["enabled"] and (not result["baseUrl"] or not result["key"]):
+        raise ConfigError(
+            f"{location}.baseUrl and key are required when cRPC is enabled."
+        )
     return result
 
 

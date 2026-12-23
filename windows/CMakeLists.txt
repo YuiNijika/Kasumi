@@ -104,6 +104,7 @@ function(kasumi_configure_windows_bridge_target target)
         target_link_libraries(
             ${target}
             PUBLIC
+                bcrypt
                 comdlg32
                 comctl32
                 dbghelp
@@ -153,6 +154,7 @@ add_library(
     STATIC
     src/plugins/ksm_clipboard_plugin.cpp
     src/plugins/ksm_capability_plugin.cpp
+    src/plugins/ksm_crpc_plugin.cpp
     src/plugins/ksm_dialog_plugin.cpp
     src/plugins/ksm_filesystem_plugin.cpp
     src/plugins/ksm_http_plugin.cpp

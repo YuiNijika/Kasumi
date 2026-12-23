@@ -258,7 +258,7 @@ jobs:
           mkdir -p .ksm/release/npm
           mv ./*.tgz .ksm/release/npm/
           count=$(find .ksm/release/npm -maxdepth 1 -name '*.tgz' | wc -l)
-          test "$count" -eq 22
+          test "$count" -eq 23
           ls -l .ksm/release/npm
       - uses: actions/upload-artifact@v4
         with:
@@ -429,6 +429,10 @@ jobs:
         run: pnpm --filter kasumi-plugin-media-session publish --provenance --access public --tag "$NPM_TAG" --no-git-checks
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish kasumi-plugin-crpc
+        run: pnpm --filter kasumi-plugin-crpc publish --provenance --access public --tag "$NPM_TAG" --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish kasumi-cli
         run: pnpm --filter kasumi-cli publish --provenance --access public --tag "$NPM_TAG" --no-git-checks
         env:
@@ -440,7 +444,7 @@ jobs:
       - name: Verify published versions
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          for package in kasumi-bridge kasumi-plugin-fs kasumi-plugin-dialog kasumi-plugin-clipboard kasumi-plugin-notification kasumi-plugin-window kasumi-plugin-http kasumi-plugin-shell kasumi-plugin-device kasumi-plugin-sql kasumi-plugin-path kasumi-plugin-store kasumi-plugin-os kasumi-plugin-log kasumi-plugin-updater kasumi-plugin-global-shortcut kasumi-plugin-tray kasumi-plugin-media kasumi-plugin-audio kasumi-plugin-media-session kasumi-cli create-kasumi
+          for package in kasumi-bridge kasumi-plugin-fs kasumi-plugin-dialog kasumi-plugin-clipboard kasumi-plugin-notification kasumi-plugin-window kasumi-plugin-http kasumi-plugin-shell kasumi-plugin-device kasumi-plugin-sql kasumi-plugin-path kasumi-plugin-store kasumi-plugin-os kasumi-plugin-log kasumi-plugin-updater kasumi-plugin-global-shortcut kasumi-plugin-tray kasumi-plugin-media kasumi-plugin-audio kasumi-plugin-media-session kasumi-plugin-crpc kasumi-cli create-kasumi
           do
             test "$(npm view "$package@$NPM_TAG" version)" = "$VERSION"
           done

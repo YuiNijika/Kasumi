@@ -96,6 +96,11 @@ Windows 批处理入口统一交给 `cmd.exe` 启动，因此 pnpm、Gradle Wrap
 非 SemVer 版本、未知命令和跨平台命令，并要求包含 `ping` 与 `capabilities.query`。
 Android 不接受 `decorations` 字段，但可通过 `android.webview` 配置 WebView 入口：
 
+`windows.cRPC` 可设置 cRPC 加密后端模式：`enabled` 控制是否启用，`baseUrl` 为 HTTPS
+基址，`key` 为 base64 编码的 32 字节 AES-256 密钥；启用时 CLI 会把
+`KASUMI_CRPC_ENABLED`、`KASUMI_CRPC_BASE_URL`、`KASUMI_CRPC_KEY` 透传给 CMake，并
+要求 `permissions` 包含 `crpc.request`。
+
 ```json
 {
   "android": {

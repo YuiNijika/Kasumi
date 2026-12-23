@@ -149,6 +149,8 @@ pnpm ksm build --all
 符号与行号，否则输出模块名与偏移。直接使用 CMake 时对应 `KASUMI_CRASH_ENABLED`、
 `KASUMI_CRASH_DIALOG`、`KASUMI_CRASH_STACK_TRACE`。
 
+`windows.cRPC` 启用 Windows cRPC 模式：前端通过 `KSM.crpc.request`（命令 `crpc.request`）把请求交给 C++ 后端，由后端用 WinHTTP 统一发送并处理 AES-256-GCM 加密。配置包含 `enabled`、`baseUrl`（HTTPS 基址）与 `key`（base64 编码的 32 字节密钥）；启用时需要在 `windows.permissions` 中加入 `crpc.request`。请求会以 POST 发送到 `baseUrl + path`，请求与响应体均为 `{"v":1,"iv":"<base64 12B>","data":"<base64 ciphertext+tag>"}` 信封，明文 JSON 为 `{"v":1,"method":"GET|POST","path":"...","headers":[...],"body":...}`；响应信封解密后返回 `{ status, headers, data }`，未启用时命令返回 `NOT_SUPPORTED`。
+
 `icons` 使用项目内相对路径。`window`、`tray`、`installer` 必须是 `.ico`，`android`
 必须是方形 `.png`。`window` 同时写入 EXE 版本资源、窗口标题栏和任务栏；`tray` 用于
 托盘图标，未配置时回退到 `window`；`installer` 用于 NSIS/MSI/Inno 安装包；`android` 会
