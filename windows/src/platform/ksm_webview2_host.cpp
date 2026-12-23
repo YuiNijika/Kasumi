@@ -48,6 +48,11 @@ using Microsoft::WRL::Make;
 constexpr UINT kRunUiTaskMessage = WM_APP + 0x4B;
 constexpr UINT_PTR kHostRecoveryTimerId = 0x4B53;
 constexpr UINT kHostRecoveryIntervalMs = 30000;
+constexpr UINT_PTR kHostRevealTimerId = 0x4B54;
+constexpr UINT_PTR kSecondaryRevealTimerId = 0x4B55;
+constexpr UINT kSecondaryRevealMessage = WM_APP + 0x4D;
+constexpr UINT kStartupRevealTimeoutMs = 3000;
+constexpr wchar_t kDesiredVisibleProperty[] = L"KSM.DesiredVisible";
 constexpr wchar_t kViewWindowClass[] = L"KasumiWebView2View";
 constexpr wchar_t kSecondaryWindowClass[] = L"KasumiSecondaryWindow";
 constexpr wchar_t kLoadingWindowClass[] = L"KasumiWebView2Loading";
@@ -71,6 +76,56 @@ constexpr int kLoadingDpiBase = 96;
 constexpr double kTau = 6.28318530717958647692;
 
 std::atomic<std::uint64_t> g_next_window_id{1};
+
+void SetDesiredVisible(HWND window, bool visible) {
+  if (!window || !IsWindow(window)) {
+    return;
+  }
+  SetPropW(
+      window,
+      kDesiredVisibleProperty,
+      reinterpret_cast<HANDLE>(
+          static_cast<std::intptr_t>(visible ? 1 : 2)
+      )
+  );
+}
+
+bool DesiredVisible(HWND window, bool fallback) {
+  if (!window || !IsWindow(window)) {
+    return fallback;
+  }
+  const HANDLE value = GetPropW(window, kDesiredVisibleProperty);
+  if (!value) {
+    return fallback;
+  }
+  return value == reinterpret_cast<HANDLE>(1);
+}
+
+bool RevealHiddenWindow(HWND window, int show_command) {
+  if (!window || !IsWindow(window) || IsWindowVisible(window)) {
+    return false;
+  }
+  ShowWindow(window, show_command);
+  UpdateWindow(window);
+  return true;
+}
+
+bool RevealHiddenWindowForStartup(HWND window) {
+  if (!window || !IsWindow(window) || IsWindowVisible(window)) {
+    return false;
+  }
+  int show_command = SW_SHOWNORMAL;
+  STARTUPINFOW startup{};
+  startup.cb = static_cast<DWORD>(sizeof(startup));
+  GetStartupInfoW(&startup);
+  if (
+      (startup.dwFlags & STARTF_USESHOWWINDOW) != 0 &&
+      startup.wShowWindow != SW_HIDE
+  ) {
+    show_command = startup.wShowWindow;
+  }
+  return RevealHiddenWindow(window, show_command);
+}
 
 COREWEBVIEW2_COLOR ParseBackgroundColor(const std::string &value) {
   COREWEBVIEW2_COLOR color{255, 255, 255, 255};
@@ -1935,6 +1990,7 @@ struct KSMWebView2View::Impl
             std::to_string(window_id_value),
             std::move(framework_plugins),
             std::move(required_app_plugins)) {
+    first_navigation_callback = std::move(options.on_first_navigation);
     if (this->window_registry) {
       this->window_registry->Register(
           std::to_string(window_id_value), parent,
@@ -2281,6 +2337,7 @@ struct KSMWebView2View::Impl
                 );
                 self->SetVisible(false);
                 self->DismissLoadingSurface();
+                self->NotifyFirstNavigation(false);
                 return S_OK;
               }
               self->DismissLoadingSurface();
@@ -2290,6 +2347,7 @@ struct KSMWebView2View::Impl
               self->pending_navigation_kind =
                   COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
               self->webview_host.NotifyWebViewNavigated(is_reload);
+              self->NotifyFirstNavigation(true);
               return S_OK;
             })
             .Get(),
@@ -2816,6 +2874,18 @@ struct KSMWebView2View::Impl
     }
   }
 
+  void NotifyFirstNavigation(bool success) {
+    if (first_navigation_notified) {
+      return;
+    }
+    first_navigation_notified = true;
+    if (first_navigation_callback) {
+      auto callback = std::move(first_navigation_callback);
+      first_navigation_callback = {};
+      callback(success);
+    }
+  }
+
   void Fail(const std::string &message) {
     const std::wstring log_path = AppendHostLog(
         "ERROR",
@@ -2826,6 +2896,7 @@ struct KSMWebView2View::Impl
       failure_reporter(message, ToUtf8(log_path));
     }
     ShowViewFailureSurface(ToWide(message), log_path);
+    NotifyFirstNavigation(false);
     Complete(false, message);
     Close();
   }
@@ -2984,6 +3055,8 @@ struct KSMWebView2View::Impl
   std::shared_ptr<KSMWindowRegistry> window_registry;
   std::function<void(const std::string &, const std::string &)>
       failure_reporter;
+  std::function<void(bool)> first_navigation_callback;
+  bool first_navigation_notified = false;
   KSMWebViewErrorStyle error_page_style;
   KSMWebViewLoadingStyle loading_style;
   COREWEBVIEW2_COLOR default_background_color{255, 255, 255, 255};
@@ -3100,6 +3173,15 @@ struct KSMWebView2Host::Impl
     if (!KSMWebView2Host::IsRuntimeAvailable()) {
       Fail("The Evergreen WebView2 Runtime is not installed.");
       return false;
+    }
+    if (create_default_view && auto_reveal_ && !smoke_test) {
+      default_reveal_pending = true;
+      SetTimer(
+          window,
+          kHostRevealTimerId,
+          kStartupRevealTimeoutMs,
+          nullptr
+      );
     }
     if (create_default_view && !smoke_test) {
       startup_surface_ = std::make_unique<KSMWebViewLoadingSurface>();
@@ -3259,6 +3341,12 @@ struct KSMWebView2Host::Impl
     options.allowed_commands = allowed_commands;
     options.allowed_permissions = allowed_permissions;
     const std::weak_ptr<Impl> weak = weak_from_this();
+    options.on_first_navigation = [weak](bool success) {
+      const auto self = weak.lock();
+      if (self && !self->closed) {
+        self->OnDefaultContentReady(success);
+      }
+    };
     auto view = CreateView(options, [weak](bool success,
                                            const std::string &message) {
       const auto self = weak.lock();
@@ -3274,11 +3362,54 @@ struct KSMWebView2Host::Impl
     startup_surface_.reset();
   }
 
+  void SetAutoReveal(bool enabled) {
+    auto_reveal_ = enabled;
+    if (!enabled && default_reveal_pending) {
+      default_reveal_pending = false;
+      if (window && IsWindow(window)) {
+        KillTimer(window, kHostRevealTimerId);
+      }
+    }
+  }
+
+  void OnDefaultContentReady(bool) {
+    if (closed || !default_reveal_pending) {
+      return;
+    }
+    default_reveal_pending = false;
+    if (window && IsWindow(window)) {
+      KillTimer(window, kHostRevealTimerId);
+    }
+    ScheduleRevealDefaultWindow();
+  }
+
+  void ScheduleRevealDefaultWindow() {
+    const std::weak_ptr<Impl> weak = weak_from_this();
+    PostToHostUi([weak] {
+      const auto self = weak.lock();
+      if (self && !self->closed) {
+        self->RevealDefaultWindow();
+      }
+    });
+  }
+
+  void RevealDefaultWindow() {
+    if (closed || smoke_test || !window || !IsWindow(window)) {
+      return;
+    }
+    if (!DesiredVisible(window, true)) {
+      return;
+    }
+    RevealHiddenWindowForStartup(window);
+  }
+
   struct SecondaryWindow {
     HWND window = nullptr;
     std::string id;
     std::shared_ptr<KSMWebView2View> view;
     std::weak_ptr<Impl> host;
+    bool visible = true;
+    bool reveal_pending = false;
   };
 
   static bool EnsureSecondaryWindowClass() {
@@ -3307,6 +3438,31 @@ struct KSMWebView2Host::Impl
   ) {
     auto *state = reinterpret_cast<SecondaryWindow *>(
         GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == kSecondaryRevealMessage) {
+      if (
+          state &&
+          DesiredVisible(window, state->visible) &&
+          !IsWindowVisible(window)
+      ) {
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+        UpdateWindow(window);
+      }
+      return 0;
+    }
+    if (message == WM_TIMER && wparam == kSecondaryRevealTimerId) {
+      KillTimer(window, kSecondaryRevealTimerId);
+      if (state) {
+        state->reveal_pending = false;
+        if (
+            DesiredVisible(window, state->visible) &&
+            !IsWindowVisible(window)
+        ) {
+          ShowWindow(window, SW_SHOWNOACTIVATE);
+          UpdateWindow(window);
+        }
+      }
+      return 0;
+    }
     if (message == WM_SIZE) {
       if (state && state->view) {
         state->view->FillParent();
@@ -3322,6 +3478,7 @@ struct KSMWebView2Host::Impl
         const auto host = state->host.lock();
         const std::string id = state->id;
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        KillTimer(window, kSecondaryRevealTimerId);
         if (state->view) {
           state->view->Close();
         }
@@ -3366,17 +3523,10 @@ struct KSMWebView2Host::Impl
 
     const int width = state.width > 0 ? state.width : 420;
     const int height = state.height > 0 ? state.height : 260;
-    DWORD style = WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
-    if (state.decorations) {
-      style |= WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-      if (state.resizable) {
-        style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
-      }
-    } else {
-      style |= WS_POPUP;
-    }
-    if (state.visible) {
-      style |= WS_VISIBLE;
+    DWORD style = WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_OVERLAPPED |
+        WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    if (state.resizable) {
+      style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
     }
     DWORD extended_style = state.always_on_top ? WS_EX_TOPMOST : 0;
     if (state.transparent) {
@@ -3436,8 +3586,15 @@ struct KSMWebView2Host::Impl
     options.window_id = window_id;
     options.allowed_commands = allowed_commands;
     options.allowed_permissions = allowed_permissions;
-
+    const std::string secondary_id = std::to_string(window_id);
     const std::weak_ptr<Impl> weak = weak_from_this();
+    options.on_first_navigation =
+        [weak, secondary_id](bool success) {
+          const auto host = weak.lock();
+          if (host && !host->closed) {
+            host->OnSecondaryContentReady(secondary_id, success);
+          }
+        };
     auto view = CreateView(
         options,
         [weak](bool success, const std::string &message) {
@@ -3457,21 +3614,59 @@ struct KSMWebView2Host::Impl
 
     auto secondary = std::make_unique<SecondaryWindow>();
     secondary->window = window;
-    secondary->id = std::to_string(window_id);
+    secondary->id = secondary_id;
     secondary->view = view;
     secondary->host = weak;
-    const std::string id = secondary->id;
-    secondary_windows_[id] = std::move(secondary);
+    secondary->visible = state.visible;
+    secondary->reveal_pending =
+        state.visible && auto_reveal_ && !smoke_test;
+    secondary_windows_[secondary_id] = std::move(secondary);
     SetWindowLongPtrW(
         window,
         GWLP_USERDATA,
-        reinterpret_cast<LONG_PTR>(secondary_windows_[id].get()));
+        reinterpret_cast<LONG_PTR>(secondary_windows_[secondary_id].get()));
+    SetDesiredVisible(window, state.visible);
     view->FillParent();
-    ShowWindow(window, state.visible ? SW_SHOWNOACTIVATE : SW_HIDE);
-    if (state.visible) {
-      UpdateWindow(window);
+    if (secondary_windows_[secondary_id]->reveal_pending) {
+      SetTimer(
+          window,
+          kSecondaryRevealTimerId,
+          kStartupRevealTimeoutMs,
+          nullptr
+      );
+    } else {
+      ShowWindow(window, state.visible ? SW_SHOWNOACTIVATE : SW_HIDE);
+      if (state.visible) {
+        UpdateWindow(window);
+      }
     }
-    return id;
+    return secondary_id;
+  }
+
+  void OnSecondaryContentReady(
+      const std::string &id,
+      bool success
+  ) {
+    (void)success;
+    if (closed) {
+      return;
+    }
+    const auto iterator = secondary_windows_.find(id);
+    if (iterator == secondary_windows_.end() || !iterator->second) {
+      return;
+    }
+    SecondaryWindow *state = iterator->second.get();
+    if (!state->reveal_pending || !state->window) {
+      return;
+    }
+    state->reveal_pending = false;
+    if (IsWindow(state->window)) {
+      KillTimer(state->window, kSecondaryRevealTimerId);
+    }
+    if (!auto_reveal_ || smoke_test) {
+      return;
+    }
+    PostMessageW(state->window, kSecondaryRevealMessage, 0, 0);
   }
 
   void PostToHostUi(std::function<void()> task) {
@@ -3538,6 +3733,13 @@ struct KSMWebView2Host::Impl
       return;
     }
     completed = true;
+    if (!success && !closed && default_reveal_pending) {
+      default_reveal_pending = false;
+      if (window && IsWindow(window)) {
+        KillTimer(window, kHostRevealTimerId);
+      }
+      RevealDefaultWindow();
+    }
     if (completion) {
       auto callback = std::move(completion);
       completion = {};
@@ -3601,8 +3803,10 @@ struct KSMWebView2Host::Impl
       return;
     }
     closed = true;
+    default_reveal_pending = false;
     if (window) {
       KillTimer(window, kHostRecoveryTimerId);
+      KillTimer(window, kHostRevealTimerId);
     }
     std::vector<HWND> secondary_handles;
     for (const auto &[id, state] : secondary_windows_) {
@@ -3674,6 +3878,15 @@ struct KSMWebView2Host::Impl
     } else if (message == WM_TIMER && wparam == kHostRecoveryTimerId) {
       self->RefreshSurfaces();
       return 0;
+    } else if (message == WM_TIMER && wparam == kHostRevealTimerId) {
+      if (self->window && IsWindow(self->window)) {
+        KillTimer(self->window, kHostRevealTimerId);
+      }
+      if (self->default_reveal_pending) {
+        self->default_reveal_pending = false;
+        self->RevealDefaultWindow();
+      }
+      return 0;
     } else if (
         message == WM_POWERBROADCAST ||
         message == WM_DISPLAYCHANGE ||
@@ -3713,6 +3926,8 @@ struct KSMWebView2Host::Impl
   std::vector<std::string> framework_plugins;
   std::vector<std::string> required_app_plugins;
   bool decorations = true;
+  bool auto_reveal_ = true;
+  bool default_reveal_pending = false;
   COREWEBVIEW2_COLOR background_color{255, 255, 255, 255};
   KSMWebViewErrorStyle error_page_style_;
   KSMWebViewLoadingStyle loading_style_;
@@ -3841,6 +4056,12 @@ bool KSMWebView2Host::InitializeSession(InitializationCallback callback) {
 
 bool KSMWebView2Host::Initialize(InitializationCallback callback) {
   return impl_->Start(true, std::move(callback));
+}
+
+void KSMWebView2Host::SetAutoReveal(bool enabled) {
+  if (impl_) {
+    impl_->SetAutoReveal(enabled);
+  }
 }
 
 std::shared_ptr<KSMWebView2View> KSMWebView2Host::CreateView(

@@ -520,8 +520,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
     }
   }
 
-  ShowWindow(window, smoke_test ? SW_SHOWNOACTIVATE : show_command);
-  UpdateWindow(window);
+  if (smoke_test) {
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    UpdateWindow(window);
+  }
 
   MSG message{};
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {

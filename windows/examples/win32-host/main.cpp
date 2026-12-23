@@ -698,8 +698,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
         return 1;
       }
     }
-    ShowWindow(window, smoke_test ? SW_SHOWNOACTIVATE : show_command);
-    UpdateWindow(window);
+    if (smoke_test) {
+      ShowWindow(window, SW_SHOWNOACTIVATE);
+      UpdateWindow(window);
+    }
   } else {
     const bool initialized = host->InitializeSession(
         [&, window, multi_view_smoke, show_error](
