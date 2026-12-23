@@ -15,6 +15,11 @@ Kasumi 提供统一的 TypeScript API、命令协议、权限校验、原生宿�
 Vite、React、Vue、Next.js 或 Nuxt，Windows 使用 Win32 + WebView2，Android 使用
 WebView 与原生宿主服务。
 
+Kasumi 按渐进式插件框架演进：核心只保留协议、宿主生命周期、权限边界与事件基础设施，
+内置能力和常用能力都由框架插件承载。新增原生能力必须先定义协议与插件清单，再补齐双端
+插件、前端 API、插件包和测试；常用组合方法封装在插件前端 API 中复用现有原子命令，同时从
+`kasumi-bridge` 子路径、对应插件包与 `KSM` 根入口导出。
+
 ## 快速开始
 
 需要 Node.js 20 或更高版本，以及 pnpm 11。
@@ -121,7 +126,9 @@ pnpm ksm build --all
 完整命令列表，运行时行为与显式数组一致。
 
 `windows.decorations` 控制 Windows 原生标题栏，默认值为 `true`。设置为 `false` 后，
-系统标题栏会隐藏，但窗口边框、拖动边缘、最小尺寸和工作区约束仍然保留。Kasumi 不会
+系统标题栏会隐藏，但窗口边框、拖动边缘、最小尺寸和工作区约束仍然保留，原生
+`WS_CAPTION` / `WS_THICKFRAME` 样式也保留给 DWM，因此最小化、最大化、还原和关闭的
+系统动画仍然生效。Kasumi 不会
 自动生成最小化、最大化和关闭按钮，页面需要自行提供这些控件并调用
 `KSM.window.minimize()`、`KSM.window.maximize()` 和 `KSM.window.close()`。
 同样的设置也可写在 `windows.window.decorations`，顶层 `windows.decorations` 优先。

@@ -29,3 +29,23 @@ Windows 或 Android 宿主执行。`KSM.fs` 继续作为兼容入口保留。
 
 `walk` 使用虚拟目录 scope 递归枚举并返回 `{ entries }`；`releaseScope`
 释放目录授权。两者都不接受真实路径。
+
+增强方法同样只组合现有原子命令：
+
+```ts
+import { ensureDir, readJson, writeJson } from "kasumi-plugin-fs";
+
+await ensureDir({ path: "app://data/config" });
+await writeJson({
+  path: "app://data/config/app.json",
+  value: { locale: "zh-CN", compact: true },
+  pretty: true
+});
+const config = await readJson<{ locale: string; compact: boolean }>({
+  path: "app://data/config/app.json"
+});
+```
+
+`readJson` 遇到超限文件句柄或非法 JSON 会明确失败，不会把大文件内容静默当作内联文本；
+`writeJson` 复用 `fs.writeText` 的路径与权限校验；`ensureDir` 等价于
+`mkdir({ path, recursive: true })`。

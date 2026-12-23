@@ -91,7 +91,8 @@ await KSM.window.close();
 ### WebView2 初始化与错误页
 
 `windows.errorPage` 可以自定义 Runtime 缺失、WebView2 初始化失败或导航失败时显示的
-原生错误面板。初始化加载态仍使用窗口背景对应的默认表面：
+原生错误面板。正常启动由宿主静默初始化并在首个页面就绪后显示窗口，不展示初始化表面；
+超过 3 秒仍未就绪时，初始化加载态回退使用窗口背景对应的默认表面或 `windows.loading`：
 
 ```json
 {

@@ -208,6 +208,29 @@ allowlist。JSON Schema 位于 `protocol/kasumi.config.schema.json`。
 
 ## 插件系统
 
+Kasumi 按渐进式开发框架定位：核心只保留协议、宿主生命周期、权限边界和事件基础设施，
+一切原生能力与常用能力都由插件承载体。新增或增强能力时遵守以下约束：
+
+1. 新增原生能力必须先定义框架插件：更新 `protocol/plugins.json`、`protocol/commands.json`、
+   权限/事件/平台矩阵，运行 `validate:protocol` 与 `codegen`，再补齐 Windows/Android 插件
+   实现、前端 API、插件 npm 包、测试和文档；禁止把领域能力堆进 core 或绕过 `KSMRouter`。
+2. 每个插件只负责一个领域并保持一一对应：`frontend/src/api/<plugin-id>.ts`（`core` 除外）、
+   `protocol/plugins.json` 元数据、`windows/src/plugins/` 与 Android `bridge/` 插件实现和
+   平台矩阵必须同名；插件之间不得直接调用处理器或共享内部请求状态，只能经协议命令、事件、
+   权限和共享 Host Services 协作。
+3. 插件包 `packages/kasumi-plugin-*` 只做公共入口：`package.json` 的 `name`/`version` 与
+   `frontendPackage`/`version.json` 一致，只导出 `kasumi-bridge/<plugin-id>` 的公开方法与
+   `PLUGIN_ID`，不复制实现、不额外发明协议字符串；`tools/test-plugin-packages.mjs` 会按
+   `protocol/plugins.json` 校验包名、版本、`PLUGIN_ID`、运行时导出集合、每个命令的前端入口
+   和插件包与清单的一一对应。
+4. 增强/便捷方法必须先组合既有原子命令，复用 `frontend/src/api/guards.ts` 的参数校验、
+   超时/取消与错误语义，并保持相同权限检查；不得新增隐藏协议命令或绕过 `KSM.invoke`
+   链路。当前示例：`fs.readJson/writeJson/ensureDir`、`http.requestJson/getJson/postJson`、
+   `store.getOrDefault`，这些方法同时从 `kasumi-bridge` 子路径、对应插件包和
+   `KSM.fs/http/store` 兼容入口导出。
+5. 需要跨插件复用的通用能力应沉淀为该插件的增强方法或独立应用插件；应用业务代码只调用
+   `@kasumi/bridge` 与插件包公开 API，不直接拼接底层消息或复制宿主逻辑。
+
 插件清单位于 `protocol/plugins.json`，每个协议命令必须且只能归属一个插件。清单同时
 记录 `frontendPackage`、平台矩阵、权限、默认权限和命令所有权。`codegen` 生成
 `KSM_PLUGINS`、`KSM_PLUGIN_METADATA`、`KSM_PLUGIN_COMMANDS`、
@@ -380,7 +403,8 @@ await KSM.window.setSize({ width: 960, height: 720 });
   逃逸可写沙箱；picked 文件仍通过系统选择器授予的受限句柄访问。
 - SQLite 使用 progress handler，ODBC 使用查询超时和 `SQLCancel`；请求取消会终止活动查询，
   重复 SQL request ID 返回 `BUSY`。
-- `Initialize()` 保留单视图兼容入口；`InitializeSession()` 加 `CreateView()` 支持标签页、分屏和浏览器式多实例布局。
+- `KSMWindowFrame` 对无边框窗口保留 `WS_CAPTION` / `WS_THICKFRAME` 并用 `WM_NCCALCSIZE` 隐藏非客户区，不剥离标准窗口样式；最小化/最大化/还原在窗口线程调用 `ShowWindow`，确保保留 DWM 系统交互动画与圆角阴影。
+- `Initialize()` 保留单视图兼容入口并默认静默启动：隐藏窗口完成 Environment、默认 View 和首个页面加载后再按启动参数显示，超过 3 秒才回退到原生初始化表面；`SetAutoReveal(false)` 可关闭自动显示，`window.create` 创建的可见次级窗口同样在首个导航完成后显示；`InitializeSession()` 加 `CreateView()` 支持标签页、分屏和浏览器式多实例布局。
 - `CreateView()` 和 `SetBounds()` 在夹取前拒绝无面积边界，避免零尺寸输入被转换成 `1×1`。
 - `--multi-view` 将 `KASUMI_EXAMPLE_MULTI_VIEW` 设为 `ON`，普通启动直接加载
   `multi-view.html` 左右双实例演示；窗口 `WM_SIZE` 会重新分配两个 View 的边界。

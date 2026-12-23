@@ -174,14 +174,21 @@ ID `102`，未提供时托盘回退到资源 `101`，再回退到系统默认图
 `decorations` 默认是 `true`。设置为 `false` 后，Win32 宿主保留可缩放边框、最小尺寸和
 工作区约束，只隐藏系统标题栏。Kasumi 不会自动绘制窗口按钮，页面需要自行实现标题栏：
 
+无边框模式不会剥离 `WS_CAPTION` / `WS_THICKFRAME` 原生样式，而是通过 `WM_NCCALCSIZE`
+返回零非客户区隐藏标题栏；DWM 仍按标准顶层窗口处理，因此最小化、最大化、还原与关闭
+保留系统交互动画，并继续获得原生阴影、圆角和贴靠行为。最小化、最大化与还原由窗口线程
+执行 `ShowWindow`，避免跨线程调用跳过多显示器/任务栏过渡动画。
+
 无边框窗口默认使用 12 DIP 圆角。Windows 11 通过 DWM 原生圆角，Windows 10 使用窗口区域
 回退；最大化或最小化时自动恢复直角。圆角由宿主处理，页面不需要额外 CSS，也不需要开启
 窗口透明。
 
 顶层 HWND 仍然存在，用于 DWM、任务栏、缩放和命中测试。Kasumi 拦截 `WM_ERASEBKGND`
 并把窗口类背景刷设为空，客户区由 WebView2 子窗口独占绘制，不会先绘制一块原生白色窗口。
-WebView2 控制器与首个页面导航完成前，宿主还会绘制一张原生初始化表面，显示应用名、
-渐变背景、品牌标记和“WebView2 正在初始化”状态，避免露出未初始化的原生空窗口。
+单视图启动默认采用静默初始化：顶层窗口保持隐藏，宿主在后台创建 WebView2 Environment、
+默认 View 并加载首个页面，`NavigationCompleted` 后再显示窗口；正常启动不会看到初始化
+表面。首个页面超过 3 秒仍未就绪时，宿主才显示带原生初始化表面的窗口作为慢启动回退，
+初始化错误或导航失败时显示错误面板并显示窗口。
 
 ```tsx
 import { KSM } from "kasumi-bridge";
@@ -473,8 +480,9 @@ cmake -S windows/examples/win32-host `
 可选用户数据目录、可选资源提供器和应用版本。初始化时：
 
 1. 检测 Evergreen WebView2 Runtime。
-2. 在默认视图客户区绘制原生初始化表面，按 `windows.window.backgroundColor` 自动选择
-   浅色或深色视觉，并按 DPI 缩放；透明窗口和 smoke test 跳过该表面。
+2. 创建默认 View 的隐藏子窗口和原生初始化表面，按 `windows.window.backgroundColor`
+   自动选择浅色或深色视觉，并按 DPI 缩放；透明窗口和 smoke test 跳过该表面。初始化
+   表面只在慢启动、失败回退或调用方提前显示窗口时可见。
 3. 创建一个窗口级 WebView2 Environment。
 4. 创建默认 WebView 子窗口、Controller 和 CoreWebView2。
 5. 把 Controller 的默认背景色设为配置的 `windows.window.backgroundColor`；透明窗口
@@ -487,9 +495,19 @@ cmake -S windows/examples/win32-host `
 10. 每个 View 在自身子窗口 `WM_SIZE` 时发送物理内容区尺寸的 `window.resized` 事件。
 
 初始化表面完全由框架绘制，不需要页面 CSS 或 JavaScript。首个 `NavigationCompleted`
-后自动撤下；初始化失败、窗口关闭或视图销毁时也会同步清理。宿主应在
-`KSMWebView2Host::Initialize()` 返回 `true` 后再显示顶层窗口，让用户看到的是初始化
-画面而不是原生窗口背景。多视图会话仍建议等所有 `CreateView()` 完成后再显示窗口。
+后自动撤下；初始化失败、窗口关闭或视图销毁时也会同步清理。
+
+`KSMWebView2Host::Initialize()` 默认启用静默启动（自动显示）：调用方只需创建不带
+`WS_VISIBLE` 的隐藏顶层窗口，宿主会在默认 View 首次导航完成后按启动参数显示窗口；
+若窗口在 3 秒内仍未就绪，宿主会带原生初始化表面显示窗口，避免用户面对无窗口的等待。
+`Initialize()` 回调仍表示 Environment、默认 View 和 Controller 已创建；首个页面加载
+结果可由 `KSMWebView2ViewOptions::on_first_navigation` 获取。需要开机静默到托盘或自行
+控制窗口显示时，在 `Initialize()` 前调用 `SetAutoReveal(false)`，并由调用方显示窗口；
+提前显示窗口或使用 `InitializeSession()` 多视图会话时，行为与之前一致，仍由调用方控制
+显示时机。通过 `window.create` 创建的可见次级窗口也默认先隐藏初始化，首个导航完成或
+3 秒超时后再显示；等待期间调用 `window.hide` 会取消自动显示。
+
+多视图会话仍建议等所有 `CreateView()` 完成后再显示窗口。
 
 初始化或首个页面导航失败时，框架会把初始化表面切换为错误面板，显示失败原因、目标
 URL 和日志路径，并隐藏底层的 WebView2 错误页。日志追加写入
@@ -567,8 +585,9 @@ host->InitializeSession([host, window](bool success, const std::string &error) {
 | 方法 | 作用 |
 | --- | --- |
 | `InitializeSession(callback)` | 只创建共享 Environment，不自动创建 View |
-| `Initialize(callback)` | 兼容入口，创建 Environment 和一个默认 View |
-| `CreateView(options, callback)` | 创建独立 View；未指定 `start_url` 时继承宿主默认地址 |
+| `Initialize(callback)` | 兼容入口，创建 Environment 和一个默认 View；默认静默启动并在首个页面就绪后显示窗口 |
+| `SetAutoReveal(enabled)` | 启用或禁用静默启动的自动显示；在 `Initialize()` 前调用 |
+| `CreateView(options, callback)` | 创建独立 View；未指定 `start_url` 时继承宿主默认地址；`on_first_navigation` 在首个页面加载完成或失败时回调一次 |
 | `DestroyView(windowId)` | 关闭并移除指定 View |
 | `view_count()` | 返回当前注册表中的 View 数量 |
 | `SetBounds(bounds)` | 设置父窗口客户区坐标中的像素边界，并取消自动填满 |

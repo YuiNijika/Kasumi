@@ -32,3 +32,17 @@ if (profile.found) {
 
 数据写入 `app://data/.kasumi/store.json`。根值必须是 JSON 对象，单个值最多 1 MiB，
 键最多 256 字节。
+
+键缺失时返回默认值的增强方法：
+
+```ts
+import { getOrDefault } from "kasumi-plugin-store";
+
+const settings = await getOrDefault({
+  key: "settings",
+  defaultValue: { compact: false }
+});
+```
+
+`getOrDefault` 复用 `store.get` 与键/JSON 值校验，只在键缺失或已删除时返回
+`defaultValue`，已有值（包括 `null`）会原样返回。

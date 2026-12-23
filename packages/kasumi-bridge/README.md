@@ -41,3 +41,33 @@ import { write as writeLog } from "kasumi-plugin-log";
 `http`、`shell`、`device`、`sql`、`path`、`store`、`os` 和 `log` 子路径，插件包通过
 它们复用同一套实现。`KSM.fs`、`KSM.dialog`、`KSM.path`、`KSM.store`、`KSM.os` 和
 `KSM.log` 等根对象继续作为兼容入口。
+
+内置模块提供只组合现有原子命令的增强方法，不新增协议命令：
+
+```ts
+import { KSM } from 'kasumi-bridge';
+
+KSM.init();
+
+await KSM.fs.writeJson({
+  path: 'app://data/settings.json',
+  value: { theme: 'dark' },
+  pretty: true
+});
+const settings = await KSM.fs.readJson<{ theme: string }>({
+  path: 'app://data/settings.json'
+});
+await KSM.fs.ensureDir({ path: 'app://data/cache' });
+const payload = await KSM.http.getJson<{ ok: boolean }>({
+  url: 'https://example.com/status.json'
+});
+const profile = await KSM.store.getOrDefault({
+  key: 'profile',
+  defaultValue: { theme: 'light' }
+});
+```
+
+`fs.writeJson` / `fs.readJson` 会校验 JSON 值并将解析错误报告为 `SyntaxError`；
+`http.requestJson` / `http.getJson` / `http.postJson` 复用 `http.request` 的 origin、
+headers、body、超时和取消链路，非 JSON 响应会明确失败；`store.getOrDefault` 在键缺失时
+返回已校验的默认值。对应插件包与 `frontend/src/api/*` 导出同一批方法。
