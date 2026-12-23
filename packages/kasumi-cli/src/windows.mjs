@@ -1600,6 +1600,7 @@ async function configureWindows(
 ) {
   const canReuse =
     await cmakeCacheMatches(buildDirectory, args) &&
+    await cmakeConfigurationComplete(buildDirectory) &&
     await exists(path.join(environment.installed, 'vcpkg', 'status'));
   if (!canReuse) {
     await runCMake(
@@ -1610,6 +1611,17 @@ async function configureWindows(
       environment
     );
   }
+}
+
+async function cmakeConfigurationComplete(buildDirectory) {
+  const cache = await readText(path.join(buildDirectory, 'CMakeCache.txt'));
+  if (!cache) {
+    return false;
+  }
+  if (/^CMAKE_GENERATOR:INTERNAL=Ninja$/m.test(cache)) {
+    return exists(path.join(buildDirectory, 'build.ninja'));
+  }
+  return true;
 }
 
 export async function cmakeCacheMatches(buildDirectory, args) {
