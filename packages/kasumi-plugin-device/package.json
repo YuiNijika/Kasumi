@@ -1,6 +1,6 @@
 {
   "name": "kasumi-plugin-device",
-  "version": "26.12.17",
+  "version": "26.12.23",
   "description": "Non-identifying device information plugin API for Kasumi applications",
   "type": "module",
   "main": "./dist/index.js",

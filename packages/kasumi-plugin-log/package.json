@@ -1,6 +1,6 @@
 {
   "name": "kasumi-plugin-log",
-  "version": "26.12.17",
+  "version": "26.12.23",
   "description": "Platform logger access for Kasumi applications",
   "type": "module",
   "main": "./dist/index.js",

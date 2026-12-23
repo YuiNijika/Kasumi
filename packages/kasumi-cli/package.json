@@ -1,6 +1,6 @@
 {
   "name": "kasumi-cli",
-  "version": "26.12.17",
+  "version": "26.12.23",
   "description": "Build and development CLI for Kasumi applications",
   "type": "module",
   "bin": {

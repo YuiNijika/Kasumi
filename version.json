@@ -1,4 +1,4 @@
 {
   "$schema": "./protocol/kasumi.version.schema.json",
-  "version": "26.12.17"
+  "version": "26.12.23"
 }

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kasumi-cli"
-version = "26.12.17"
+version = "26.12.23"
 description = "Kasumi development CLI"
 requires-python = ">=3.10"
 
